@@ -113,9 +113,11 @@ Repository secrets: `CONVEX_DEPLOY_KEY` (production deploy key), `VERCEL_TOKEN`,
 Add the `preview` label to a pull request to deploy it. `.github/workflows/preview.yml` runs when the label is added and on every push while it is on, and does nothing for unlabelled PRs, other labels, closed or merged PRs, or PRs from forks. It:
 
 1. Deploys the PR's functions to a Convex preview backend named `pr-<number>`. The backend is reused across pushes, so test accounts survive a push.
-2. Deploys a Vercel preview built against that backend.
-3. Sets `SITE_URL` (the Vercel preview) and `PREVIEW_OAUTH_STATE` on the Convex preview.
-4. Posts the preview URL in one PR comment, which it edits on later runs.
+2. Deploys a Vercel preview built against that backend, and points the PR's fixed URL, `https://contextus-pr-<number>.vercel.app`, at it.
+3. Sets `SITE_URL` (that fixed URL) and `PREVIEW_OAUTH_STATE` on the Convex preview.
+4. Posts the fixed URL in one PR comment, which it edits on later runs.
+
+Use the fixed URL, not a deployment's own URL. Sign-in returns to `SITE_URL`, and the auth cookies only go back to the host that set them, so signing in on any other host fails.
 
 The job runs the PR's code with deploy secrets, so read the diff before labelling.
 
@@ -123,7 +125,7 @@ Google sign-in works on a preview, with a separate Google OAuth client. Google c
 
 Previews are real deployments: Contexto scores words, Guests last 30 days, and both the browser and Convex report to PostHog tagged `preview`.
 
-Removing the `preview` label, or closing or merging the PR, deletes the Convex backend with its data and every Vercel deployment made for the PR. Adding the label again deploys to a new, empty backend. If a close didn't run the workflow, run **Preview** by hand from the Actions tab with the PR number. Convex also deletes a preview backend 5 days after it is created, even on an open PR; the next push creates a new one.
+Removing the `preview` label, or closing or merging the PR, deletes the Convex backend with its data and every Vercel deployment made for the PR, along with its fixed URL. Adding the label again deploys to a new, empty backend. If a close didn't run the workflow, run **Preview** by hand from the Actions tab with the PR number. Convex also deletes a preview backend 5 days after it is created, even on an open PR; the next push creates a new one.
 
 Configuration, all set once by hand:
 
