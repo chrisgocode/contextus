@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.4](https://github.com/chrisgocode/contextus/compare/v0.4.3...v0.4.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* give each PR preview one URL so sign-in survives a push ([#312](https://github.com/chrisgocode/contextus/issues/312)) ([655ef77](https://github.com/chrisgocode/contextus/commit/655ef770e6ec9176788ef15bdb158676b801af73))
+
 ## [0.4.3](https://github.com/chrisgocode/contextus/compare/v0.4.2...v0.4.3) (2026-11-06)
 
 
