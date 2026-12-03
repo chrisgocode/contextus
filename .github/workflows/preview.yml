@@ -47,6 +47,11 @@ jobs:
     env:
       # Reused across pushes, so test accounts survive a push.
       PREVIEW_NAME: pr-${{ github.event.pull_request.number }}
+      # The PR's one URL, moved to its newest Vercel deployment on every push.
+      # Sign-in returns to SITE_URL, and the app's auth cookies only go back to
+      # the host that set them, so a deployment URL that changes per push
+      # breaks sign-in in any tab opened before the push.
+      PREVIEW_HOST: contextus-pr-${{ github.event.pull_request.number }}.vercel.app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,14 +74,35 @@ jobs:
       # build time and proxy.ts reads it at runtime, so it is passed as both.
       # Vercel has no Preview value for it, so a preview can't fall back to the
       # production backend.
+      # The REST API, not `vercel alias set`: the CLI first reads the team and
+      # project, which the deploy token isn't allowed to do.
       - name: Deploy Vercel preview
         id: vercel
+        shell: bash
         run: |
           url=$(bunx vercel@60.1.3 deploy --yes --token "$VERCEL_TOKEN" \
             --meta pr="$PR_NUMBER" \
             --build-env NEXT_PUBLIC_CONVEX_URL="$CONVEX_URL" \
             --env NEXT_PUBLIC_CONVEX_URL="$CONVEX_URL")
-          echo "url=$url" >> "$GITHUB_OUTPUT"
+          api=https://api.vercel.com
+          body=$(mktemp)
+          trap 'rm -f "$body"' EXIT
+          # Prints Vercel's error, which names the missing permission.
+          request() {
+            local status
+            status=$(curl --silent --show-error --max-time 30 --output "$body" --write-out '%{http_code}' \
+              --header "Authorization: Bearer $VERCEL_TOKEN" "$@")
+            if [ "$status" != 200 ]; then
+              echo "::error::Vercel answered HTTP $status: $(jq -c '.error | {code, message}' "$body" 2>/dev/null)"
+              return 1
+            fi
+          }
+          request --get "$api/v13/deployments/${url#https://}" --data-urlencode "teamId=$VERCEL_ORG_ID"
+          id=$(jq -r '.id' "$body")
+          request --request POST "$api/v2/deployments/$id/aliases?teamId=$VERCEL_ORG_ID" \
+            --header 'Content-Type: application/json' \
+            --data "$(jq -n --arg alias "$PREVIEW_HOST" '{alias: $alias}')"
+          echo "url=https://$PREVIEW_HOST" >> "$GITHUB_OUTPUT"
         env:
           CONVEX_URL: ${{ steps.convex.outputs.url }}
           # Tags the deployment, which is how the cleanup job finds it.
@@ -147,6 +173,7 @@ jobs:
       pull-requests: write
     env:
       PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+      PREVIEW_HOST: contextus-pr-${{ github.event.pull_request.number || inputs.pr_number }}.vercel.app
     # No checkout and no install: nothing from the PR runs with these secrets.
     steps:
       - name: Check the pull request number
@@ -223,6 +250,15 @@ jobs:
               return 1
             fi
           }
+          # The PR's URL goes first, so it never points at a deployment that is
+          # half removed. 404: never assigned, or already gone.
+          status=$(curl --silent --show-error --max-time 30 --output "$body" --write-out '%{http_code}' \
+            --request DELETE --header "Authorization: Bearer $VERCEL_TOKEN" \
+            "$api/v2/aliases/$PREVIEW_HOST?teamId=$VERCEL_ORG_ID")
+          if [ "$status" != 200 ] && [ "$status" != 404 ]; then
+            echo "::error::Removing $PREVIEW_HOST failed (HTTP $status): $(jq -c '.error | {code, message}' "$body" 2>/dev/null)"
+            exit 1
+          fi
           removed=0
           for _ in 1 2 3 4 5 6 7 8 9 10; do
             request --get "$api/v6/deployments" --data-urlencode "teamId=$VERCEL_ORG_ID" \
