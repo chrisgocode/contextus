@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.4](https://github.com/chrisgocode/contextus/compare/v0.4.3...v0.4.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* give each PR preview one URL so sign-in survives a push ([#312](https://github.com/chrisgocode/contextus/issues/312)) ([655ef77](https://github.com/chrisgocode/contextus/commit/655ef770e6ec9176788ef15bdb158676b801af73))
+
+
+### Dependencies
+
+* bump the actions group across 1 directory with 3 updates ([#310](https://github.com/chrisgocode/contextus/issues/310)) ([e70d301](https://github.com/chrisgocode/contextus/commit/e70d301df81cdc661c3950666063ba16da63866a))
+
 ## [0.4.3](https://github.com/chrisgocode/contextus/compare/v0.4.2...v0.4.3) (2026-11-06)
 
 
