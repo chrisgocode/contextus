@@ -125,7 +125,7 @@ test("pruning continues across three batches and retains recent unknown words", 
   expect(oracle.distance).toHaveBeenCalledTimes(3);
 });
 
-test("Game outcome continuation counts mixed pages exactly once", async () => {
+test("a Game outcome counts Guesses and hints apart", async () => {
   vi.useFakeTimers();
   const { t, host, gameId, roomId } = await game();
   await t.run(async (ctx) => {

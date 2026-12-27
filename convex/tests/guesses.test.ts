@@ -120,7 +120,7 @@ test("submit: success returns distance and writes guess + cache", async () => {
   const rows = await t.run(async (ctx) =>
     ctx.db
       .query("gameGuesses")
-      .withIndex("by_game_distance", (q) => q.eq("gameId", gameId))
+      .withIndex("by_game_created", (q) => q.eq("gameId", gameId))
       .collect(),
   );
   expect(rows.map((r) => r.lemma)).toEqual(["hello"]);
@@ -159,7 +159,7 @@ test("submit: anonymous room member can guess", async () => {
   const rows = await t.run(async (ctx) =>
     ctx.db
       .query("gameGuesses")
-      .withIndex("by_game_distance", (q) => q.eq("gameId", gameId))
+      .withIndex("by_game_created", (q) => q.eq("gameId", gameId))
       .collect(),
   );
   expect(rows.map((r) => r.userId)).toEqual([guest]);
@@ -358,6 +358,30 @@ test("listForGame returns the newest guess as latest beyond the 500 closest", as
   expect(players[other].name).toBe("Other");
 });
 
+test("listForGame keeps the closest guesses however early they landed", async () => {
+  const t = setupTest();
+  const { host, gameId } = await startedGame(t);
+  await t.run(async (ctx) => {
+    for (let i = 0; i <= 2000; i++) {
+      await ctx.db.insert("gameGuesses", {
+        gameId,
+        userId: host,
+        lemma: i === 0 ? "early" : `word${i}`,
+        distance: i === 0 ? 1 : 1000 + i,
+        source: "guess",
+        createdAt: i,
+      });
+    }
+  });
+  const { sorted, latest } = await asUser(t, host).query(
+    api.guesses.listForGame,
+    { gameId },
+  );
+  expect(sorted).toHaveLength(500);
+  expect(sorted[0].lemma).toBe("early");
+  expect(latest?.lemma).toBe("word2000");
+});
+
 test("listForGame returns sorted asc + latest", async () => {
   const t = setupTest();
   fakeWordOracle({
@@ -375,7 +399,7 @@ test("listForGame returns sorted asc + latest", async () => {
   expect(latest?.lemma).toBe("peach");
 });
 
-test("listForGame breaks a latest tie by insertion order", async () => {
+test("guesses in the same millisecond still have an order", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
   const t = setupTest();
@@ -386,7 +410,7 @@ test("listForGame breaks a latest tie by insertion order", async () => {
   await u.action(api.guesses.submit, { gameId, word: "apple" });
 
   const { sorted, latest } = await u.query(api.guesses.listForGame, { gameId });
-  expect(new Set(sorted.map((g) => g.createdAt)).size).toBe(1);
+  expect(new Set(sorted.map((g) => g.createdAt)).size).toBe(2);
   expect(latest?.lemma).toBe("apple");
 });
 
@@ -424,7 +448,7 @@ test("submit: canonicalized input is cached, no second fetch call", async () => 
   const rows = await t.run(async (ctx) =>
     ctx.db
       .query("gameGuesses")
-      .withIndex("by_game_distance", (q) => q.eq("gameId", gameId))
+      .withIndex("by_game_created", (q) => q.eq("gameId", gameId))
       .collect(),
   );
   expect(rows.map((r) => r.lemma)).toEqual(["dog"]);

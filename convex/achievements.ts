@@ -18,7 +18,11 @@ import {
   firstAttempt,
   firstSolve,
 } from "./lib/achievementTransitions";
-import type { CounterRuleId } from "./lib/achievementRules";
+import {
+  type CounterRuleId,
+  counterAchievementRules,
+} from "./lib/achievementRules";
+import { findPlayerStats, storeCurrentGame } from "./lib/playerGameStats";
 
 type DbCtx = Pick<MutationCtx, "db">;
 
@@ -37,7 +41,7 @@ export const listForProfile = query({
 
     const currentUserId = await getCurrentUserId(ctx);
     const isCurrentUser = currentUserId === user._id;
-    const [unlocks, progressRows] = await Promise.all([
+    const [unlocks, progressRows, stats] = await Promise.all([
       ctx.db
         .query("userAchievements")
         .withIndex("by_user_achievement", (q) => q.eq("userId", user._id))
@@ -46,7 +50,9 @@ export const listForProfile = query({
         .query("userAchievementProgress")
         .withIndex("by_user_achievement", (q) => q.eq("userId", user._id))
         .collect(),
+      isCurrentUser ? getStatsRow(ctx, user._id) : null,
     ]);
+    const counted = countedProgress(stats);
 
     const unlockByAchievement = new Map(
       unlocks.map((row) => [row.achievementId, row]),
@@ -70,8 +76,12 @@ export const listForProfile = query({
         unlockedAt: unlock?.unlockedAt ?? null,
         progress: includeProgress
           ? {
-              current: progress?.current ?? 0,
-              target: progress?.target ?? definition.target,
+              current: advanceProgress(
+                progress?.current,
+                counted.get(definition.id) ?? 0,
+                definition.target,
+              ),
+              target: definition.target,
             }
           : null,
         target: definition.target,
@@ -85,6 +95,22 @@ export const listForProfile = query({
     };
   },
 });
+
+// Progress towards achievements that count something `userAchievementStats`
+// already totals. Rows in `userAchievementProgress` cover the rest, and may
+// hold older observations of these.
+function countedProgress(
+  stats: Doc<"userAchievementStats"> | null,
+): Map<AchievementId, number> {
+  const progress = new Map<AchievementId, number>();
+  if (stats === null) return progress;
+  const totals: Partial<Record<CounterRuleId, number>> = statsFromRow(stats);
+  for (const rule of counterAchievementRules) {
+    const total = totals[rule.counterId];
+    if (total !== undefined) progress.set(rule.achievementId, total);
+  }
+  return progress;
+}
 
 export async function recordAcceptedGuessForAchievements(
   ctx: MutationCtx,
@@ -178,56 +204,51 @@ function createConvexAchievementRepository(ctx: DbCtx): AchievementRepository {
       return false;
     },
 
-    async recordRealGuess(event) {
-      const game = await ctx.db.get("games", event.gameId);
-      if (game !== null) {
-        const teamCount =
-          game.realGuessCount ?? (await sumPlayerRealGuesses(ctx, game._id));
-        await ctx.db.patch("games", game._id, {
-          realGuessCount: teamCount + 1,
-        });
-      }
-      const existing = await ctx.db
-        .query("gamePlayerStats")
-        .withIndex("by_game_user", (q) =>
-          q.eq("gameId", event.gameId).eq("userId", event.userId),
-        )
-        .unique();
-      const history = await getOrCreateHistory(
-        ctx,
-        event.userId,
-        event.contextoGameId,
-        event.now,
-      );
-      const attempt = firstAttempt(history, event);
-      const isFirstEverAttemptForPuzzle = attempt.kind === "record";
-      if (attempt.kind === "record") {
-        await ctx.db.patch("userGameHistory", history._id, attempt.patch);
-      }
-      const stats = advanceRealGuess(existing, event.distance);
+    // One read and one write of the player's stats row, unless they just came
+    // to this Game.
+    async recordRealGuess(event, color) {
+      const { gameId, userId } = event;
+      const row = await getStatsRow(ctx, userId);
+      const lifetime = row === null ? { ...INITIAL_STATS } : statsFromRow(row);
+      lifetime[color] += 1;
 
-      if (existing === null) {
-        await ctx.db.insert("gamePlayerStats", {
-          gameId: event.gameId,
-          userId: event.userId,
-          ...stats,
-          updatedAt: event.now,
-        });
-        return {
-          playerStats: stats,
-          history,
-          isFirstEverAttemptForPuzzle,
-        };
+      const resumed = row?.currentGame?.gameId === gameId;
+      let previous = resumed ? row.currentGame : undefined;
+      let history = null;
+      let isFirstEverAttemptForPuzzle = false;
+      if (!resumed) {
+        if (row !== null) await storeCurrentGame(ctx, row);
+        previous = (await findPlayerStats(ctx, gameId, userId)) ?? undefined;
+        history = await getOrCreateHistory(
+          ctx,
+          userId,
+          event.contextoGameId,
+          event.now,
+        );
+        const attempt = firstAttempt(history, event);
+        if (attempt.kind === "record") {
+          isFirstEverAttemptForPuzzle = true;
+          await ctx.db.patch("userGameHistory", history._id, attempt.patch);
+        }
       }
 
-      await ctx.db.patch("gamePlayerStats", existing._id, {
-        ...stats,
-        updatedAt: event.now,
-      });
+      const playerStats = advanceRealGuess(previous ?? null, event.distance);
+      const current = { ...playerStats, updatedAt: event.now };
+      if (previous === undefined) {
+        await ctx.db.insert("gamePlayerStats", { gameId, userId, ...current });
+      }
+      const next = { ...lifetime, currentGame: { gameId, ...current } };
+      if (row === null) {
+        await ctx.db.insert("userAchievementStats", { userId, ...next });
+      } else {
+        await ctx.db.patch("userAchievementStats", row._id, next);
+      }
       return {
-        playerStats: stats,
+        colorTotal: lifetime[color],
+        playerStats,
         history,
         isFirstEverAttemptForPuzzle,
+        resumed,
       };
     },
 
@@ -252,11 +273,6 @@ function createConvexAchievementRepository(ctx: DbCtx): AchievementRepository {
       if (credit.kind === "unchanged") return false;
       await ctx.db.patch("userGameHistory", history._id, credit.patch);
       return true;
-    },
-
-    async countTeamRealGuesses(gameId) {
-      const game = await ctx.db.get("games", gameId);
-      return game?.realGuessCount ?? (await sumPlayerRealGuesses(ctx, gameId));
     },
 
     async getTimeZone(userId) {
@@ -288,17 +304,7 @@ function createConvexAchievementRepository(ctx: DbCtx): AchievementRepository {
   };
 }
 
-async function sumPlayerRealGuesses(ctx: DbCtx, gameId: Id<"games">) {
-  let count = 0;
-  for await (const row of ctx.db
-    .query("gamePlayerStats")
-    .withIndex("by_game_user", (q) => q.eq("gameId", gameId))) {
-    count += row.realGuessCount;
-  }
-  return count;
-}
-
-async function getStatsRow(ctx: DbCtx, userId: Id<"users">) {
+async function getStatsRow(ctx: Pick<QueryCtx, "db">, userId: Id<"users">) {
   return await ctx.db
     .query("userAchievementStats")
     .withIndex("by_user", (q) => q.eq("userId", userId))

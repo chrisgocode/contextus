@@ -23,7 +23,6 @@
   },
   "dependencies": {
     "@convex-dev/auth": "^0.0.96",
-    "@convex-dev/presence": "^0.4.1",
     "@convex-dev/rate-limiter": "^0.5.0",
     "@hugeicons/core-free-icons": "^4.5.0",
     "@hugeicons/react": "^1.1.11",

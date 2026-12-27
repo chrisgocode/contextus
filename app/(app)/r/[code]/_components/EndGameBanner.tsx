@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { advanceTotals, type GuessTotals } from "@/convex/lib/guessTotals";
 import { runMutation } from "@/lib/report-error";
 
 const COLORS = {
@@ -24,20 +25,27 @@ export function EndGameBanner({
   status,
   answerLemma,
   gameId,
+  totals,
 }: {
   status: "won" | "given_up";
   answerLemma: string | null | undefined;
   gameId: Id<"games">;
+  totals: GuessTotals | undefined;
 }) {
-  const data = useQuery(api.guesses.listForGame, { gameId });
-  const sorted = data?.sorted ?? [];
-  const hintCount = sorted.filter((g) => g.source === "hint").length;
-  const guessCount = sorted.length - hintCount;
-  const buckets = {
-    green: sorted.filter((g) => g.distance <= 300).length,
-    yellow: sorted.filter((g) => g.distance > 300 && g.distance <= 1500).length,
-    red: sorted.filter((g) => g.distance > 1500).length,
-  };
+  // Games that ended before they kept totals are counted from their guesses.
+  const data = useQuery(
+    api.guesses.listForGame,
+    totals === undefined && status === "won" ? { gameId } : "skip",
+  );
+  const { count, real, green, yellow } = totals ??
+    data?.sorted.reduce<GuessTotals | null>(advanceTotals, null) ?? {
+      count: 0,
+      real: 0,
+      green: 0,
+      yellow: 0,
+    };
+  const guessCount = real;
+  const hintCount = count - real;
 
   if (status === "given_up") {
     return (
@@ -70,11 +78,11 @@ export function EndGameBanner({
             </>
           )}
         </p>
-        {sorted.length > 0 && (
+        {count > 0 && (
           <div className="flex flex-col gap-1.5 items-start">
-            <BucketRow color={COLORS.green} count={buckets.green} />
-            <BucketRow color={COLORS.yellow} count={buckets.yellow} />
-            <BucketRow color={COLORS.red} count={buckets.red} />
+            <BucketRow color={COLORS.green} count={green} />
+            <BucketRow color={COLORS.yellow} count={yellow} />
+            <BucketRow color={COLORS.red} count={count - green - yellow} />
           </div>
         )}
         <p className="text-sm text-muted-foreground">

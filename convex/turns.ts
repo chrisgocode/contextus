@@ -4,15 +4,18 @@
 // Pipeline: `_prepare` (authorize, early checks) -> word oracle -> `_apply`.
 // `_apply` re-runs authorization and the Pending request check in the same
 // transaction that changes the Game, so no caller can skip them.
+//
+// Guesses are by far the most common turn, so they replace `_prepare` with
+// `_lookUp`, which reads only the Game and the cached distance. A cached word
+// goes straight to `_apply`; any other is first admitted by `_admitGuess`, so
+// Contexto is only ever asked on behalf of someone who can play.
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
   internalMutation,
   internalQuery,
-  internalAction,
   type ActionCtx,
   type MutationCtx,
   type QueryCtx,
@@ -30,12 +33,16 @@ import type { AchievementId } from "./lib/achievements";
 import { decideGiveup, decideGuess } from "./lib/gameTransitions";
 import { type AppErrorCode, appError, appErrorData } from "./lib/errors";
 import { recordGuestGameCompletion } from "./lib/guestEngagement";
+import { appendGuess, latestGuess, totalsThrough } from "./lib/guessLog";
+import type { GuessTotals } from "./lib/guessTotals";
 import { beginHintSearch, decideHint } from "./lib/hint";
 import { isLive } from "./lib/pendingRequests";
 import { enforceRateLimit } from "./lib/rateLimits";
-import { touchRoomActivity } from "./lib/roomMembership";
+import { noteGuessActivity, touchRoomActivity } from "./lib/roomMembership";
 import {
   type ContextoRequest,
+  type DistanceResult,
+  findCachedDistance,
   puzzleWordOracle,
   type ScoredLemma,
 } from "./wordOracle";
@@ -43,9 +50,6 @@ import {
 const ALREADY_GUESSED_MESSAGE = "The word was already guessed.";
 // Well past any word Contexto knows, so longer input never reaches it.
 export const MAX_WORD_LENGTH = 32;
-// Ranks 2 and up read to find where a walking hint starts. Past this, the walk
-// starts after the last one read.
-const MAX_TAKEN_RANKS = 500;
 
 type TurnKind = "guess" | "hint" | "giveup";
 
@@ -101,12 +105,6 @@ type ApplyResult = {
   unlockedAchievementIds: AchievementId[];
 };
 
-const turnKindValidator = v.union(
-  v.literal("guess"),
-  v.literal("hint"),
-  v.literal("giveup"),
-);
-
 // Guesses are open to any room member; everything else is Host only.
 async function authorize(
   ctx: QueryCtx | MutationCtx,
@@ -139,10 +137,39 @@ async function requirePendingRequest(
   return req;
 }
 
+// What a Guess needs before the oracle. It doesn't check the caller's access;
+// `_admitGuess` and `_apply` do.
+export const _lookUp = internalQuery({
+  args: { gameId: v.id("games"), word: v.string() },
+  handler: async (
+    ctx,
+    { gameId, word },
+  ): Promise<{ contextoGameId: number; cached: DistanceResult | null }> => {
+    const game = await ctx.db.get("games", gameId);
+    if (game === null) throw appError("gameNotFound");
+    if (game.status !== "in_progress") throw appError("gameEnded");
+    const { contextoGameId } = game;
+    return {
+      contextoGameId,
+      cached: await findCachedDistance(ctx, contextoGameId, word),
+    };
+  },
+});
+
+// Authorizes a Guess that has to go to Contexto, and spends a token for it.
+export const _admitGuess = internalMutation({
+  args: { gameId: v.id("games") },
+  handler: async (ctx, { gameId }) => {
+    const { userId } = await authorize(ctx, gameId, "guess");
+    await enforceRateLimit(ctx, "guess", userId);
+    return null;
+  },
+});
+
 export const _prepare = internalQuery({
   args: {
     gameId: v.id("games"),
-    kind: turnKindValidator,
+    kind: v.union(v.literal("hint"), v.literal("giveup")),
     requestId: v.optional(v.id("pendingRequests")),
   },
   handler: async (ctx, { gameId, kind, requestId }) => {
@@ -154,12 +181,8 @@ export const _prepare = internalQuery({
     let best: number | null = null;
     let walkFrom = 2;
     if (kind === "hint") {
-      const closest = await ctx.db
-        .query("gameGuesses")
-        .withIndex("by_game_distance", (q) => q.eq("gameId", gameId))
-        .order("asc")
-        .first();
-      best = closest?.distance ?? null;
+      const totals = await totalsThrough(ctx, await latestGuess(ctx, gameId));
+      best = totals?.best ?? null;
       if (best === 1) walkFrom = await firstUnguessedRank(ctx, gameId);
     }
     return { contextoGameId: game.contextoGameId, best, walkFrom, userId };
@@ -168,19 +191,16 @@ export const _prepare = internalQuery({
 
 // The closest rank from 2 up that no Guess or hint holds yet, so a walking
 // hint starts there instead of re-asking Contexto for ranks already taken.
+// Reads the whole log, which only a hint on a Game at distance 1 asks for.
 async function firstUnguessedRank(ctx: QueryCtx, gameId: Id<"games">) {
-  let rank = 2;
-  const taken = await ctx.db
+  const taken = new Set<number>();
+  for await (const guess of ctx.db
     .query("gameGuesses")
-    .withIndex("by_game_distance", (q) =>
-      q.eq("gameId", gameId).gte("distance", rank),
-    )
-    .order("asc")
-    .take(MAX_TAKEN_RANKS);
-  for (const guess of taken) {
-    if (guess.distance > rank) break;
-    rank = guess.distance + 1;
+    .withIndex("by_game_created", (q) => q.eq("gameId", gameId))) {
+    taken.add(guess.distance);
   }
+  let rank = 2;
+  while (taken.has(rank)) rank++;
   return rank;
 }
 
@@ -280,16 +300,25 @@ async function applyScoredLemma(
     return { status: "duplicate", won: false, unlockedAchievementIds: [] };
   }
 
-  await ctx.db.insert("gameGuesses", decision.insertGuess);
+  const previous = await latestGuess(ctx, game._id);
+  const totals = await appendGuess(ctx, previous, decision.insertGuess);
   if (decision.gamePatch !== null) {
-    await ctx.db.patch("games", game._id, decision.gamePatch);
+    await ctx.db.patch("games", game._id, { ...decision.gamePatch, totals });
   }
-  await touchRoomActivity(ctx, game.roomId, decision.lastActivityAt);
-  await upsertHistory(
+  await noteGuessActivity(
     ctx,
-    decision.upsertHistoryForUserId,
-    game.contextoGameId,
+    game.roomId,
+    previous?.createdAt ?? null,
+    decision.lastActivityAt,
   );
+  // A real Guess's history is recorded with its achievements.
+  if (event.source === "hint") {
+    await upsertHistory(
+      ctx,
+      decision.upsertHistoryForUserId,
+      game.contextoGameId,
+    );
+  }
   const unlockedAchievementIds = await recordAcceptedGuessForAchievements(ctx, {
     gameId: game._id,
     contextoGameId: game.contextoGameId,
@@ -297,6 +326,7 @@ async function applyScoredLemma(
     distance: event.distance,
     source: event.source,
     won: decision.won,
+    teamGuessCount: totals.real,
     now: decision.lastActivityAt,
   });
   if (decision.won) {
@@ -313,11 +343,12 @@ async function applyScoredLemma(
     },
   });
   if (decision.won) {
-    await scheduleGameOutcome(
+    await trackGameOutcome(
       ctx,
       game,
       event.userId,
       "game_won",
+      totals,
       decision.lastActivityAt,
     );
   }
@@ -334,101 +365,50 @@ async function applyGiveup(
   if (decision.kind === "reject") {
     throw appError("gameEnded");
   }
-  await ctx.db.patch("games", game._id, decision.gamePatch);
+  const totals = await totalsThrough(ctx, await latestGuess(ctx, game._id));
+  await ctx.db.patch("games", game._id, {
+    ...decision.gamePatch,
+    ...(totals === null ? {} : { totals }),
+  });
   await touchRoomActivity(ctx, game.roomId, decision.lastActivityAt);
   await recordGuestGameCompletion(ctx, game._id);
-  await scheduleGameOutcome(
+  await trackGameOutcome(
     ctx,
     game,
     userId,
     "game_given_up",
+    totals,
     decision.lastActivityAt,
   );
   return { status: "recorded", won: false, unlockedAchievementIds: [] };
 }
 
-async function scheduleGameOutcome(
+async function trackGameOutcome(
   ctx: MutationCtx,
   game: Doc<"games">,
   userId: Id<"users">,
   event: "game_won" | "game_given_up",
+  totals: GuessTotals | null,
   endedAt: number,
 ) {
   if (!analyticsEnabled()) return;
-  // Counted here, not in the action, so later joins and leaves don't skew it.
   // Capped like playAgain's Room size limit; 101 means "over 100".
   const members = await ctx.db
     .query("roomMembers")
     .withIndex("by_room_user", (q) => q.eq("roomId", game.roomId))
     .take(101);
-  try {
-    await ctx.scheduler.runAfter(0, internal.turns._trackGameOutcome, {
-      gameId: game._id,
-      userId,
-      event,
-      durationMs: Math.max(0, endedAt - game.startedAt),
-      memberCount: members.filter((member) => member.active !== false).length,
-    });
-  } catch (error) {
-    console.warn("Game outcome analytics could not be scheduled", error);
-  }
+  const guessCount = totals?.real ?? 0;
+  await track(ctx, userId, {
+    name: event,
+    properties: {
+      game_id: game._id,
+      guess_count: guessCount,
+      hint_count: (totals?.count ?? 0) - guessCount,
+      member_count: members.filter((member) => member.active !== false).length,
+      duration_ms: Math.max(0, endedAt - game.startedAt),
+    },
+  });
 }
-
-export const _outcomeCounts = internalQuery({
-  args: { gameId: v.id("games"), paginationOpts: paginationOptsValidator },
-  handler: async (ctx, { gameId, paginationOpts }) => {
-    const page = await ctx.db
-      .query("gameGuesses")
-      .withIndex("by_game_created", (q) => q.eq("gameId", gameId))
-      .paginate(paginationOpts);
-    return {
-      guessCount: page.page.filter((guess) => guess.source === "guess").length,
-      hintCount: page.page.filter((guess) => guess.source === "hint").length,
-      isDone: page.isDone,
-      continueCursor: page.continueCursor,
-    };
-  },
-});
-
-export const _trackGameOutcome = internalAction({
-  args: {
-    gameId: v.id("games"),
-    userId: v.id("users"),
-    event: v.union(v.literal("game_won"), v.literal("game_given_up")),
-    durationMs: v.number(),
-    memberCount: v.number(),
-  },
-  handler: async (ctx, { gameId, userId, event, durationMs, memberCount }) => {
-    let guessCount = 0;
-    let hintCount = 0;
-    let cursor: string | null = null;
-    while (true) {
-      const page: {
-        guessCount: number;
-        hintCount: number;
-        isDone: boolean;
-        continueCursor: string;
-      } = await ctx.runQuery(internal.turns._outcomeCounts, {
-        gameId,
-        paginationOpts: { cursor, numItems: 1000 },
-      });
-      guessCount += page.guessCount;
-      hintCount += page.hintCount;
-      if (page.isDone) break;
-      cursor = page.continueCursor;
-    }
-    await track(ctx, userId, {
-      name: event,
-      properties: {
-        game_id: gameId,
-        guess_count: guessCount,
-        hint_count: hintCount,
-        member_count: memberCount,
-        duration_ms: durationMs,
-      },
-    });
-  },
-});
 
 type TurnArgs =
   | { gameId: Id<"games">; turn: { kind: "guess"; word: string } }
@@ -481,6 +461,24 @@ export async function performTurn(
     await track(ctx, userId, turnEvent);
   };
   try {
+    if (turn.kind === "guess") {
+      // `_apply` checks the session behind this identity, and membership.
+      userId = await getAuthUserId(ctx);
+      if (userId === null) throw appError("notAuthenticated");
+      const guess = await performGuess(ctx, gameId, turn.word, (request) =>
+        contextoRequests.push(request),
+      );
+      await send(userId, {
+        name: "turn_completed",
+        properties: {
+          game_id: gameId,
+          kind: turn.kind,
+          outcome: guess.kind,
+          duration_ms: Math.max(0, Date.now() - startedAt),
+        },
+      });
+      return guessResult(guess);
+    }
     const pre: {
       contextoGameId: number;
       best: number | null;
@@ -497,15 +495,8 @@ export async function performTurn(
     const oracle = puzzleWordOracle(ctx, pre.contextoGameId, (request) =>
       contextoRequests.push(request),
     );
-    let result: GuessResult | ScoredLemma | { lemma: string };
-    let outcome: "recorded" | "duplicate" | "won" | "unknown_word" = "recorded";
+    let result: ScoredLemma | { lemma: string };
     switch (turn.kind) {
-      case "guess": {
-        const guess = await performGuess(ctx, gameId, oracle, turn.word);
-        result = guessResult(guess);
-        outcome = guess.kind;
-        break;
-      }
       case "hint": {
         const hintUserId = userId;
         result = await performHint(
@@ -538,7 +529,7 @@ export async function performTurn(
       properties: {
         game_id: gameId,
         kind: turn.kind,
-        outcome,
+        outcome: "recorded",
         duration_ms: Math.max(0, Date.now() - startedAt),
         ...(turn.kind === "hint" ? { tips_tried: tipsTried } : {}),
       },
@@ -599,15 +590,25 @@ type PuzzleWordOracle = ReturnType<typeof puzzleWordOracle>;
 async function performGuess(
   ctx: ActionCtx,
   gameId: Id<"games">,
-  oracle: PuzzleWordOracle,
   word: string,
+  onRequest: (request: ContextoRequest) => void,
 ): Promise<GuessOutcome> {
   const input = word.trim().toLowerCase();
   if (input.length === 0) throw appError("emptyWord");
   if (input.length > MAX_WORD_LENGTH) {
     throw appError("wordTooLong");
   }
-  const scored = await oracle.distance(input);
+  const lookedUpAt = Date.now();
+  const found: { contextoGameId: number; cached: DistanceResult | null } =
+    await ctx.runQuery(internal.turns._lookUp, { gameId, word: input });
+  const oracle = puzzleWordOracle(ctx, found.contextoGameId, onRequest);
+  const scored = await oracle.distance(input, {
+    cached: found.cached,
+    lookupMs: Math.max(0, Date.now() - lookedUpAt),
+    beforeRequest: async () => {
+      await ctx.runMutation(internal.turns._admitGuess, { gameId });
+    },
+  });
   if (scored.kind === "failure") throw scored.error;
   if (scored.kind === "unknown") {
     return { kind: "unknown_word", message: scored.message };

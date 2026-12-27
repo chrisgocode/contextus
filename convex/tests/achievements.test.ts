@@ -1,10 +1,11 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { expireGuest } from "../lib/accountLifecycle";
 import {
   asUser,
   fakeWordOracle,
+  finishScheduledFunctions,
   resetRateLimit,
   seedUser,
   setupTest,
@@ -629,4 +630,117 @@ test("overlapping replay requests credit the first accepted attempt and solve on
   await expect(
     asUser(t, host).query(api.games.listMyHistory, {}),
   ).resolves.toEqual([1336]);
+});
+
+test("per-Game stats survive guessing in two Games at once", async () => {
+  const t = setupTest();
+  fakeWordOracle({
+    guesses: {
+      1336: { a: 2000, b: 1000, c: 0 },
+      1337: { d: 1900, e: 1950 },
+    },
+  });
+  const first = await startedGame(t);
+  const { host } = first;
+  const second = await startedGame(t, 1337, { host });
+  const guess = (gameId: Id<"games">, word: string) =>
+    asUser(t, host).action(api.guesses.submit, { gameId, word });
+
+  await guess(first.gameId, "a");
+  await guess(second.gameId, "d");
+  await guess(first.gameId, "b");
+  await guess(second.gameId, "e");
+  const won = await guess(first.gameId, "c");
+
+  // Its Guesses got closer every time, whatever happened in the other Game.
+  expect(won.unlockedAchievementIds).toContain("no_backtracking");
+  await expect(statsFor(t, host)).resolves.toMatchObject({
+    redGuesses: 3,
+    yellowGuesses: 1,
+    greenGuesses: 1,
+    currentGame: { gameId: first.gameId, realGuessCount: 3 },
+  });
+  const other = await t.run((ctx) =>
+    ctx.db
+      .query("gamePlayerStats")
+      .withIndex("by_game_user", (q) =>
+        q.eq("gameId", second.gameId).eq("userId", host),
+      )
+      .unique(),
+  );
+  expect(other).toMatchObject({
+    realGuessCount: 2,
+    lastDistance: 1950,
+    noBacktrackingSoFar: false,
+  });
+});
+
+test("a counter already past a threshold unlocks on the next Game", async () => {
+  const t = setupTest();
+  fakeWordOracle({ guesses: { 1336: { ember: 2000 } } });
+  const { host, gameId } = await startedGame(t);
+  await t.run((ctx) =>
+    ctx.db.insert("userAchievementStats", {
+      userId: host,
+      redGuesses: 400,
+      yellowGuesses: 0,
+      greenGuesses: 0,
+      uniqueSolves: 0,
+    }),
+  );
+  await asUser(t, host).action(api.guesses.submit, { gameId, word: "ember" });
+  await expect(achievementIds(t, host)).resolves.toEqual([
+    "it_happens",
+    "youll_get_there",
+  ]);
+});
+
+test("the owner's progress follows their lifetime counters", async () => {
+  const t = setupTest();
+  fakeWordOracle({ guesses: { 1336: { ember: 2000, cinder: 2100 } } });
+  const host = await seedUser(t, { username: "ada" });
+  const { gameId } = await startedGame(t, 1336, { host });
+  await asUser(t, host).action(api.guesses.submit, { gameId, word: "ember" });
+  await asUser(t, host).action(api.guesses.submit, { gameId, word: "cinder" });
+  const profile = await asUser(t, host).query(api.achievements.listForProfile, {
+    username: "ada",
+  });
+  expect(
+    profile?.achievements.find((a) => a.achievementId === "it_happens"),
+  ).toMatchObject({ progress: { current: 2, target: 250 } });
+});
+
+test("merging mid-Game combines both sides' running stats", async () => {
+  const t = setupTest();
+  fakeWordOracle({
+    guesses: { 1336: { a: 2000, b: 2100, c: 1900, d: 1800 } },
+  });
+  const guest = await seedUser(t, { isAnonymous: true });
+  const { host, gameId } = await startedGame(t, 1336, { other: guest });
+  const guess = (user: Id<"users">, word: string) =>
+    asUser(t, user).action(api.guesses.submit, { gameId, word });
+  await guess(host, "a");
+  await guess(host, "b");
+  await guess(guest, "c");
+  await guess(guest, "d");
+  await asUser(t, guest).mutation(internal.auth.store, {
+    args: { type: "signIn", userId: host, generateTokens: false },
+  });
+  await finishScheduledFunctions(t);
+
+  const rows = await t.run((ctx) =>
+    ctx.db
+      .query("gamePlayerStats")
+      .withIndex("by_game_user", (q) => q.eq("gameId", gameId))
+      .collect(),
+  );
+  expect(rows).toEqual([
+    expect.objectContaining({
+      userId: host,
+      realGuessCount: 4,
+      bestDistance: 1800,
+      noBacktrackingSoFar: false,
+    }),
+  ]);
+  await expect(statsFor(t, host)).resolves.toMatchObject({ redGuesses: 4 });
 });

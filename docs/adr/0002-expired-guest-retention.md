@@ -1,6 +1,6 @@
 # What an expired Guest leaves behind
 
-A Guest who never signs in expires after `GUEST_LIFETIME_MS` (30 days). We anonymize the Guest instead of deleting them: the `users` row is kept but renamed "Former Guest", and its email, image, username, and guest counters are cleared. Their private rows are deleted: auth accounts and sessions, Room memberships, game history, achievements, achievement progress and stats, Solve days, and per-Game player stats.
+A Guest who never signs in expires after `GUEST_LIFETIME_MS` (30 days). We anonymize the Guest instead of deleting them: the `users` row is kept but renamed "Former Guest", and its email, image, username, and guest counters are cleared. Their private rows are deleted: auth accounts and sessions, Room memberships, game history, achievements, achievement progress and stats, Solve days, per-Game player stats, and presence sessions.
 
 Rows that belong to a shared Room are kept, still pointing at the anonymized user:
 

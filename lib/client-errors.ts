@@ -50,6 +50,7 @@ export const requestMessages = {
 
 export const gameMessages = {
   "guess.submit": [gameEnded, ["wordTooLong", "That word is too long."]],
+  "guesses.load": [],
   "game.start": [
     roomNotFound,
     ["gameInProgress", "A game is already in progress."],

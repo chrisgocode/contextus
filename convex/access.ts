@@ -3,14 +3,15 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { appError } from "./lib/errors";
-import { findMembership, isLiveMember } from "./lib/roomMembership";
+import { findMembership, isLiveMembership } from "./lib/roomMembership";
 
 type DbCtx = Pick<QueryCtx, "db" | "auth"> | Pick<MutationCtx, "db" | "auth">;
 
 // The caller's user, or null when signed out. Convex Auth reads the user from
-// the access token alone, so a token outlives its session by up to an hour.
-// Guest expiry deletes the session row, and marks the guest before that, so
-// the session and the mark are both checked here.
+// the access token alone, so a token outlives its session by up to an hour, and
+// the session row is checked here. Whatever ends a user (Guest expiry, a merge,
+// deletion) must end their sessions first or in the same transaction: the user
+// document isn't read, since every query, mutation and Guess would pay for it.
 export async function getCurrentUserId(
   ctx: DbCtx,
 ): Promise<Id<"users"> | null> {
@@ -21,10 +22,7 @@ export async function getCurrentUserId(
   if (userId === null || rawSessionId === null) return null;
   const sessionId = ctx.db.normalizeId("authSessions", rawSessionId);
   if (sessionId === null) return null;
-  const [session, user] = await Promise.all([
-    ctx.db.get("authSessions", sessionId),
-    ctx.db.get("users", userId),
-  ]);
+  const session = await ctx.db.get("authSessions", sessionId);
   if (
     session === null ||
     session.userId !== userId ||
@@ -32,7 +30,6 @@ export async function getCurrentUserId(
   ) {
     return null;
   }
-  if (user === null || user.guestCleanupStarted === true) return null;
   return userId;
 }
 
@@ -62,6 +59,7 @@ type ByRoom = { roomId: Id<"rooms"> };
 export type RoomAccess = {
   userId: Id<"users">;
   room: Doc<"rooms">;
+  membership: Doc<"roomMembers">;
 };
 
 export type GameAccess = RoomAccess & {
@@ -91,21 +89,18 @@ async function loadByRoom(
   return { userId, room };
 }
 
-async function isMember(
-  ctx: DbCtx,
-  roomId: Id<"rooms">,
-  userId: Id<"users">,
-): Promise<boolean> {
-  return (await findMembership(ctx, roomId, userId)) !== null;
-}
-
 // A Host who has left the room keeps no Host privileges.
-export async function isHost(
+async function requireHost(
   ctx: DbCtx,
   room: Doc<"rooms">,
   userId: Id<"users">,
-): Promise<boolean> {
-  return room.hostUserId === userId && (await isMember(ctx, room._id, userId));
+): Promise<Doc<"roomMembers">> {
+  const membership =
+    room.hostUserId === userId
+      ? await findMembership(ctx, room._id, userId)
+      : null;
+  if (membership === null) throw appError("hostOnly");
+  return membership;
 }
 
 export async function requireMemberByGame(
@@ -116,10 +111,9 @@ export async function requireMemberByGame(
   if (userId === null) throw appError("notAuthenticated");
   if (game === null) throw appError("gameNotFound");
   if (room === null) throw appError("roomNotFound");
-  if (!(await isMember(ctx, room._id, userId))) {
-    throw appError("notMember");
-  }
-  return { userId, room, game };
+  const membership = await findMembership(ctx, room._id, userId);
+  if (membership === null) throw appError("notMember");
+  return { userId, room, membership, game };
 }
 
 export async function tryMemberByGame(
@@ -128,8 +122,9 @@ export async function tryMemberByGame(
 ): Promise<GameAccess | null> {
   const { userId, game, room } = await loadByGame(ctx, args);
   if (userId === null || game === null || room === null) return null;
-  if (!(await isMember(ctx, room._id, userId))) return null;
-  return { userId, room, game };
+  const membership = await findMembership(ctx, room._id, userId);
+  if (membership === null) return null;
+  return { userId, room, membership, game };
 }
 
 export async function tryMemberByRoom(
@@ -138,8 +133,9 @@ export async function tryMemberByRoom(
 ): Promise<RoomAccess | null> {
   const { userId, room } = await loadByRoom(ctx, args);
   if (userId === null || room === null) return null;
-  if (!(await isMember(ctx, room._id, userId))) return null;
-  return { userId, room };
+  const membership = await findMembership(ctx, room._id, userId);
+  if (membership === null) return null;
+  return { userId, room, membership };
 }
 
 export async function requireHostByGame(
@@ -150,8 +146,8 @@ export async function requireHostByGame(
   if (userId === null) throw appError("notAuthenticated");
   if (game === null) throw appError("gameNotFound");
   if (room === null) throw appError("roomNotFound");
-  if (!(await isHost(ctx, room, userId))) throw appError("hostOnly");
-  return { userId, room, game };
+  const membership = await requireHost(ctx, room, userId);
+  return { userId, room, membership, game };
 }
 
 export async function requireHostByRoom(
@@ -161,20 +157,15 @@ export async function requireHostByRoom(
   const { userId, room } = await loadByRoom(ctx, args);
   if (userId === null) throw appError("notAuthenticated");
   if (room === null) throw appError("roomNotFound");
-  if (!(await isHost(ctx, room, userId))) throw appError("hostOnly");
-  return { userId, room };
+  const membership = await requireHost(ctx, room, userId);
+  return { userId, room, membership };
 }
 
 // Turns and Pending requests need a live member. An ended Room keeps its
 // in_progress Game so playAgain can resume it, and this freezes the Game
 // until then.
-async function requireLive(
-  ctx: DbCtx,
-  { userId, room }: RoomAccess,
-): Promise<void> {
-  if (!(await isLiveMember(ctx, room, userId))) {
-    throw appError("roomNotFound");
-  }
+function requireLive({ room, membership }: RoomAccess): void {
+  if (!isLiveMembership(room, membership)) throw appError("roomNotFound");
 }
 
 export async function requireLiveMemberByGame(
@@ -182,7 +173,7 @@ export async function requireLiveMemberByGame(
   args: ByGame,
 ): Promise<GameAccess> {
   const access = await requireMemberByGame(ctx, args);
-  await requireLive(ctx, access);
+  requireLive(access);
   return access;
 }
 
@@ -191,6 +182,6 @@ export async function requireLiveHostByGame(
   args: ByGame,
 ): Promise<GameAccess> {
   const access = await requireHostByGame(ctx, args);
-  await requireLive(ctx, access);
+  requireLive(access);
   return access;
 }

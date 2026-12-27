@@ -1,5 +1,14 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { guessTotals } from "./lib/guessTotals";
+
+const playerGameStats = {
+  realGuessCount: v.number(),
+  bestDistance: v.number(),
+  lastDistance: v.number(),
+  noBacktrackingSoFar: v.boolean(),
+  updatedAt: v.number(),
+};
 
 export default defineSchema({
   users: defineTable({
@@ -124,10 +133,10 @@ export default defineSchema({
 
   roomActivity: defineTable({
     roomId: v.id("rooms"),
+    // Guesses only move this forward every few minutes; see
+    // `noteGuessActivity`.
     lastActivityAt: v.number(),
-  })
-    .index("by_room", ["roomId"])
-    .index("by_lastActivity", ["lastActivityAt"]),
+  }).index("by_room", ["roomId"]),
 
   roomMembers: defineTable({
     roomId: v.id("rooms"),
@@ -151,10 +160,16 @@ export default defineSchema({
       v.literal("given_up"),
     ),
     winnerUserId: v.optional(v.id("users")),
-    // Real guesses across all players. Kept on the Game so it survives a
-    // Guest's per-game stats being deleted on expiry. Absent on Games
-    // started before the counter existed.
+    // No longer written: the guess log carries the count. Still on Games from
+    // before it did.
     realGuessCount: v.optional(v.number()),
+    // The guess log's final totals, set when the Game ends. Absent on Games
+    // that ended before totals existed. Nothing here changes per Guess, so
+    // open subscriptions to the Game don't rerun for each one.
+    totals: v.optional(guessTotals),
+    // Bumped when a merge rewrites who made earlier Guesses, so clients holding
+    // a copy of the log load it again.
+    logRevision: v.optional(v.number()),
     answerLemma: v.optional(v.string()),
     startedAt: v.number(),
     endedAt: v.optional(v.number()),
@@ -163,6 +178,7 @@ export default defineSchema({
     .index("by_room_started", ["roomId", "startedAt"])
     .index("by_winner_user", ["winnerUserId"]),
 
+  // An append-only log; `lib/guessLog.ts` owns appending to it.
   gameGuesses: defineTable({
     gameId: v.id("games"),
     userId: v.id("users"),
@@ -170,8 +186,9 @@ export default defineSchema({
     distance: v.number(),
     source: v.union(v.literal("guess"), v.literal("hint")),
     createdAt: v.number(),
+    // Absent on rows from before totals existed.
+    totals: v.optional(guessTotals),
   })
-    .index("by_game_distance", ["gameId", "distance"])
     .index("by_game_lemma", ["gameId", "lemma"])
     .index("by_game_created", ["gameId", "createdAt"])
     .index("by_user", ["userId"]),
@@ -183,9 +200,7 @@ export default defineSchema({
     // Set when `lemma` is a raw input Contexto maps to a different lemma.
     // Absent means `lemma` is its own canonical lemma.
     canonicalLemma: v.optional(v.string()),
-  })
-    .index("by_game_lemma", ["contextoGameId", "lemma"])
-    .index("by_game_distance", ["contextoGameId", "distance"]),
+  }).index("by_game_lemma", ["contextoGameId", "lemma"]),
 
   // Words Contexto doesn't know for a puzzle, so repeats never reach it again.
   unknownWords: defineTable({
@@ -263,6 +278,12 @@ export default defineSchema({
     yellowGuesses: v.number(),
     greenGuesses: v.number(),
     uniqueSolves: v.number(),
+    // Running stats for the Game the user last guessed in. While set, they are
+    // newer than that Game's `gamePlayerStats` row; see
+    // `lib/playerGameStats.ts`.
+    currentGame: v.optional(
+      v.object({ gameId: v.id("games"), ...playerGameStats }),
+    ),
   }).index("by_user", ["userId"]),
 
   // One row per local calendar day on which the user was credited with a
@@ -312,12 +333,26 @@ export default defineSchema({
   gamePlayerStats: defineTable({
     gameId: v.id("games"),
     userId: v.id("users"),
-    realGuessCount: v.number(),
-    bestDistance: v.number(),
-    lastDistance: v.number(),
-    noBacktrackingSoFar: v.boolean(),
-    updatedAt: v.number(),
+    ...playerGameStats,
   })
     .index("by_game_user", ["gameId", "userId"])
     .index("by_user", ["userId"]),
+
+  // One row per open tab per place, only while it is online. Rows change when
+  // someone comes or goes, never on renewal, so queries that read them stay
+  // cached in between. `lib/presence.ts` owns both tables.
+  presenceSessions: defineTable({
+    userId: v.id("users"),
+    // A Room's page, or Contextus being open at all.
+    place: v.union(v.literal("app"), v.id("rooms")),
+  })
+    .index("by_place_and_userId", ["place", "userId"])
+    .index("by_userId", ["userId"]),
+
+  // When a session lapses unless its tab renews it. No indexes: tabs hold the
+  // id, and each renewal rewrites the row.
+  presenceLeases: defineTable({
+    sessionId: v.id("presenceSessions"),
+    expiresAt: v.number(),
+  }),
 });

@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
+import { expireGuest } from "../lib/accountLifecycle";
 import { backfillMissingUsernames } from "../users";
 import {
   asUser,
@@ -42,7 +43,9 @@ test("staleSession names the caller's session once it no longer signs them in", 
   await t.run(async (ctx) => {
     await ctx.db.delete("authSessions", sessionOf(t, deleted));
     await ctx.db.delete("users", deleted);
-    await ctx.db.patch("users", cleanupStarted, { guestCleanupStarted: true });
+    await ctx.db.patch("users", cleanupStarted, { guestExpiresAt: 1 });
+    // No budget, so this only claims the Guest and deletes nothing.
+    await expireGuest(ctx, cleanupStarted, 0);
   });
 
   const staleSession = (userId: typeof live) =>

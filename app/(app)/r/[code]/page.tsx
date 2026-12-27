@@ -222,7 +222,7 @@ function RoomLoaded({
   const { room, members, isViewerHost, viewerUserId } = data;
   const recent =
     lastFinished && lastFinished.length > 0 ? lastFinished[0] : null;
-  const onlineSet = usePresenceSet(room._id, viewerUserId ?? "anon");
+  const onlineSet = usePresenceSet(room._id, viewerUserId);
   const hostMember = members.find((m) => m.isHost);
   const viewerMember = members.find((m) => m.userId === viewerUserId);
   const [achievementUnlocks, setAchievementUnlocks] = useState<
@@ -319,6 +319,7 @@ function RoomLoaded({
                     status={recent.status}
                     answerLemma={recent.answerLemma}
                     gameId={recent._id}
+                    totals={recent.totals}
                   />
                 )}
               <GameSetupCalendar roomId={room._id} isHost={isViewerHost} />
@@ -351,6 +352,8 @@ function RoomLoaded({
               )}
               <GuessList
                 gameId={activeGame._id}
+                revision={activeGame.logRevision ?? 0}
+                members={members.map((m) => m.player)}
                 duplicate={
                   duplicateGuess?.gameId === activeGame._id
                     ? duplicateGuess.lemma

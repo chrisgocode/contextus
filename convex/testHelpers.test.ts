@@ -1,8 +1,8 @@
 /// <reference types="vite/client" />
-import { register as registerPresence } from "@convex-dev/presence/test";
 import { register as registerRateLimiter } from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import { vi } from "vitest";
+import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { contextoOracle } from "./contexto";
 import { rateLimiter, type rateLimits } from "./lib/rateLimits";
@@ -18,7 +18,6 @@ export function setupTest(
   // files with a negated pattern instead.
   const modules = import.meta.glob(["./**/*.*s", "!./**/*.test.*s"]);
   const t = convexTest({ schema, modules, ...options });
-  registerPresence(t);
   registerRateLimiter(t);
   return t;
 }
@@ -95,6 +94,28 @@ export function asUser(t: ReturnType<typeof setupTest>, userId: Id<"users">) {
     subject: `${userId}|${sessionOf(t, userId)}`,
     issuer: "test",
   });
+}
+
+// Opens a tab for `userId`: on the Room's page given `roomId`, and otherwise
+// anywhere in the app. Returns its lease.
+export async function openTab(
+  t: ReturnType<typeof setupTest>,
+  userId: Id<"users">,
+  roomId?: Id<"rooms">,
+): Promise<Id<"presenceLeases">> {
+  const leaseId = await asUser(t, userId).mutation(
+    api.presence.connect,
+    roomId === undefined ? {} : { roomId },
+  );
+  if (leaseId === null) throw new Error("could not connect");
+  return leaseId;
+}
+
+export async function closeTab(
+  t: ReturnType<typeof setupTest>,
+  leaseId: Id<"presenceLeases">,
+) {
+  await t.mutation(api.presence.disconnect, { leaseId });
 }
 
 // Runs scheduled functions to completion. Tests that inspect state between
