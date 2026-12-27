@@ -20,27 +20,27 @@ flowchart LR
 
 ### Convex (`convex/`)
 
-| File                 | Responsibility                                                                                   |
-| -------------------- | ------------------------------------------------------------------------------------------------ |
-| `schema.ts`          | All tables and indexes                                                                           |
-| `auth.ts`            | Convex Auth with anonymous (guest) and Google providers, guest-to-account merge on sign-in       |
-| `access.ts`          | Auth guards: `requireUser`, `requireRegisteredUser`, `requireMemberByGame`, `requireHostByRoom`… |
-| `rooms.ts`           | Create, join, leave, end, play again, and list rooms                                             |
-| `games.ts`           | Start a game, read active and finished games, record per-user history                            |
-| `guesses.ts`         | `submit` action: the guess pipeline (below)                                                      |
-| `gameTransitions.ts` | `applyGuess` / `applyGiveup`: the only mutations that change game state                          |
-| `contexto.ts`        | Internal actions wrapping Contexto's `game`, `tip`, and `giveup` endpoints                       |
-| `e2eWordOracle.ts`   | Deterministic stand-in for Contexto, used instead of it when `E2E_TEST=1`                        |
-| `hints.ts`           | Host hint action and hint execution                                                              |
-| `giveup.ts`          | Host give-up action and give-up execution                                                        |
-| `requests.ts`        | Non-host hint and give-up requests: create, deny, approve                                        |
-| `friends.ts`         | Friend requests, unfriending, Invites, Friend status and suggestions, friends panel overview     |
-| `presence.ts`        | Wraps `@convex-dev/presence`: who's online in a room, and the app-wide heartbeat for Friends     |
-| `achievements.ts`    | Profile achievement listing                                                                      |
-| `users.ts`           | Profiles, usernames, avatar upload, activity graph, guest account prompt, Appear offline         |
-| `cleanup.ts`         | Host migration, idle-room shutdown, expired-guest anonymization                                  |
-| `crons.ts`           | Schedules the cleanup jobs                                                                       |
-| `e2eCleanup.ts`      | Purges Playwright test accounts (internal; only usable when `E2E_TEST=1`)                        |
+| File               | Responsibility                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------ |
+| `schema.ts`        | All tables and indexes                                                                           |
+| `auth.ts`          | Convex Auth with anonymous (guest) and Google providers, guest-to-account merge on sign-in       |
+| `access.ts`        | Auth guards: `requireUser`, `requireRegisteredUser`, `requireMemberByGame`, `requireHostByRoom`… |
+| `rooms.ts`         | Create, join, leave, end, play again, and list rooms                                             |
+| `games.ts`         | Start a game, read active and finished games, record per-user history                            |
+| `guesses.ts`       | `submit` action: the guess pipeline (below)                                                      |
+| `turns.ts`         | `performTurn`: guesses, hints and give-ups. `_apply` is the only mutation that changes a game    |
+| `contexto.ts`      | Internal actions wrapping Contexto's `game`, `tip`, and `giveup` endpoints                       |
+| `e2eWordOracle.ts` | Deterministic stand-in for Contexto, used instead of it when `E2E_TEST=1`                        |
+| `hints.ts`         | Host hint action and hint execution                                                              |
+| `giveup.ts`        | Host give-up action and give-up execution                                                        |
+| `requests.ts`      | Non-host hint and give-up requests: create, deny, approve                                        |
+| `friends.ts`       | Friend requests, unfriending, Invites, Friend status and suggestions, friends panel overview     |
+| `presence.ts`      | Who has the app or a room open: connect, renew, disconnect (below)                               |
+| `achievements.ts`  | Profile achievement listing                                                                      |
+| `users.ts`         | Profiles, usernames, avatar upload, activity graph, guest account prompt, Appear offline         |
+| `cleanup.ts`       | Host migration, idle-room shutdown, expired-guest anonymization                                  |
+| `crons.ts`         | Schedules the cleanup jobs                                                                       |
+| `e2eCleanup.ts`    | Purges Playwright test accounts (internal; only usable when `E2E_TEST=1`)                        |
 
 Pure logic lives in `convex/lib/` so it can be unit tested without a database. This includes the guess decision logic (`gameTransitions.ts`), achievement rules, hint targeting (`hint.ts`), room cleanup decisions (`cleanup.ts`), room codes, and usernames.
 
@@ -65,13 +65,14 @@ Pure logic lives in `convex/lib/` so it can be unit tested without a database. T
 | `roomMembers`                                                         | Who has joined which room                                                      |
 | `roomActivity`                                                        | Last activity time per room (split out to limit write contention on `rooms`)   |
 | `games`                                                               | One Contexto puzzle played in a room: `in_progress` / `won` / `given_up`       |
-| `gameGuesses`                                                         | Every accepted guess or hint: lemma, distance, who, source                     |
+| `gameGuesses`                                                         | Every accepted guess or hint: lemma, distance, who, source, and running totals |
 | `wordDistances`                                                       | Global cache of `(contextoGameId, lemma) → distance`, shared by all rooms      |
 | `pendingRequests`                                                     | Hint and give-up requests from non-hosts                                       |
 | `userGameHistory`                                                     | Per-user first play, first attempt, and first solve for each Contexto puzzle   |
 | `gamePlayerStats`                                                     | Per-user, per-game stats used by achievements                                  |
 | `userAchievements`, `userAchievementProgress`, `userAchievementStats` | Unlocked achievements, progress counters, and lifetime guess color totals      |
 | `friendships`                                                         | One row per pair of users: a pending Friend request or a friendship            |
+| `presenceSessions`, `presenceLeases`                                  | Open tabs by place (a room, or the app), and when each tab's lease runs out    |
 | `invites`                                                             | Open Invites, one per Room and recipient, deleted when they end                |
 | `userSolveDays`                                                       | Local calendar days on which each user was credited with a solve (streaks)     |
 
@@ -80,12 +81,21 @@ Pure logic lives in `convex/lib/` so it can be unit tested without a database. T
 `guesses.submit` is an action because it may need to call Contexto:
 
 1. **Normalize** the input word.
-2. **Preflight query** looks up `wordDistances` for this puzzle. A cache hit skips the network call.
-3. **On a cache miss**, `contexto.fetchGuess` calls the API. If Contexto maps the input to a different lemma (for example, a plural to its singular), the mapping is cached so the next lookup of that input also hits.
-4. **`gameTransitions.applyGuess`** runs as one mutation. It checks the game is still in progress, rejects duplicates (one guess per lemma per game), writes the guess and the cache entry, detects a win, updates room activity and history, and evaluates achievements.
+2. **`_lookUp`** reads the game and looks up `wordDistances` for this puzzle. A cache hit skips the network call and goes straight to step 4.
+3. **On a cache miss**, `_admitGuess` checks that the caller can play and charges the guess rate limit, and then `contexto.ts` calls the API. If Contexto maps the input to a different lemma (for example, a plural to its singular), the mapping is cached so the next lookup of that input also hits.
+4. **`_apply`** runs as one mutation. It authorizes the caller, checks the game is still in progress, rejects duplicates (one guess per lemma per game), writes the guess and the cache entry, detects a win, updates room activity and history, and evaluates achievements.
 5. The action returns the rank, the win flag, and any newly unlocked achievements. The client shows these as toasts.
 
-Hints and give-ups go through the same `gameTransitions` mutations, so every path that changes game state enforces the same rules.
+Hints and give-ups go through the same `_apply` mutation, so every path that changes game state enforces the same rules.
+
+### The guess log
+
+Convex bills every byte a function reads, so nothing on the guess path may read the whole game.
+
+- Each `gameGuesses` row carries running `totals` (count, best distance, colors), so the newest row answers any question about the game so far. A finished game keeps a copy in `games.totals`.
+- Browsers subscribe to `guesses.latest`, which returns only the newest row, and append it to the log they already hold. `guesses.since` loads the log on arrival and fills any gap. `useGuessLog` (`app/(app)/r/[code]/_components/guess-log.ts`) does this.
+- Rows are append-only while a game is played. The exception is a guest merge, which rewrites who guessed and bumps `games.logRevision` so browsers load the log again.
+- `guesses.latest` doesn't check membership. Its result is then the same for everyone in the room, so Convex runs it once per guess instead of once per player.
 
 ### Hints
 
@@ -94,6 +104,12 @@ The target distance is 299 if the team hasn't guessed within that range yet. Oth
 ### Requests
 
 The host calls `hints.hostHint` / `giveup.hostGiveup` directly. Other players call `requests.create`, and the host sees the request in the pending sidebar. `approve` runs the same hint or give-up action with the request ID. The request is closed inside the same mutation that applies the result, so two approvals can't both go through.
+
+## Presence
+
+A tab opens a session when it loads the app and another when it enters a room, renews each every 2.5 minutes, and closes them on the way out (`usePresenceLease`). A tab that dies without closing goes offline when its lease lapses, after 6 minutes. The timings are in `convex/lib/presenceTiming.ts`.
+
+Sessions and leases are separate tables so that a renewal changes nothing a query subscribes to: `presence.online` and Friend status rerun only when someone comes or goes.
 
 ## Auth and guests
 

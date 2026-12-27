@@ -69,7 +69,7 @@ Before the first local Convex push, run `npx convex env set POSTHOG_PROJECT_TOKE
 
 ## Tech stack
 
-[Next.js](https://nextjs.org) (App Router) · [Convex](https://convex.dev) for the database, server functions, and realtime sync · [Convex Auth](https://labs.convex.dev/auth) (anonymous + Google) · [`@convex-dev/presence`](https://www.convex.dev/components/presence) · [Tailwind CSS](https://tailwindcss.com) + [shadcn/ui](https://ui.shadcn.com) · [Sentry](https://sentry.io) · Vitest + [`convex-test`](https://docs.convex.dev/testing/convex-test) · Playwright
+[Next.js](https://nextjs.org) (App Router) · [Convex](https://convex.dev) for the database, server functions, and realtime sync · [Convex Auth](https://labs.convex.dev/auth) (anonymous + Google) · [Tailwind CSS](https://tailwindcss.com) + [shadcn/ui](https://ui.shadcn.com) · [Sentry](https://sentry.io) · Vitest + [`convex-test`](https://docs.convex.dev/testing/convex-test) · Playwright
 
 ## Documentation
 

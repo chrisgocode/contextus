@@ -37,7 +37,6 @@ export const start = mutation({
       roomId,
       contextoGameId,
       status: "in_progress",
-      realGuessCount: 0,
       startedAt: now,
     });
     await upsertHistory(ctx, userId, contextoGameId);
@@ -82,6 +81,8 @@ export const listMyHistory = query({
   },
 });
 
+// The Room's latest Game, as a list of at most one: the Room page shows how it
+// ended until the next Game starts.
 export const listFinished = query({
   args: { roomId: v.id("rooms") },
   handler: async (ctx, { roomId }) => {
@@ -91,7 +92,7 @@ export const listFinished = query({
       .query("games")
       .withIndex("by_room_started", (q) => q.eq("roomId", roomId))
       .order("desc")
-      .take(20);
+      .take(1);
   },
 });
 

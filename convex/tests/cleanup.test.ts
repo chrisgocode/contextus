@@ -7,12 +7,14 @@ import {
 } from "../lib/roomMembership";
 import type { Id } from "../_generated/dataModel";
 import {
-  E2E_DEPLOYMENT_URL,
   asUser,
+  closeTab,
   fakeWordOracle,
   finishScheduledFunctions,
+  openTab,
   seedUser,
   setupTest,
+  E2E_DEPLOYMENT_URL,
 } from "../testHelpers.test";
 
 describe("cleanup.tick", () => {
@@ -21,17 +23,8 @@ describe("cleanup.tick", () => {
     const hostUser = await seedUser(t, { name: "Host" });
     const { roomId } = await asUser(t, hostUser).mutation(api.rooms.create, {});
 
-    // Host comes online, then disconnects (presence record kept as offline).
-    const beat = await asUser(t, hostUser).mutation(api.presence.heartbeat, {
-      roomId,
-      userId: hostUser,
-      sessionId: "s1",
-      interval: 10000,
-    });
-    if (beat === null) throw new Error("heartbeat returned null");
-    await t.mutation(api.presence.disconnect, {
-      sessionToken: beat.sessionToken,
-    });
+    // Host comes online, then disconnects.
+    await closeTab(t, await openTab(t, hostUser, roomId));
 
     await backdateRoomActivity(t, roomId);
 
@@ -55,12 +48,7 @@ describe("cleanup.tick", () => {
     await asUser(t, member).mutation(api.rooms.join, { code });
 
     // Only the member is online; the host never sent a heartbeat.
-    await asUser(t, member).mutation(api.presence.heartbeat, {
-      roomId,
-      userId: member,
-      sessionId: "s1",
-      interval: 10000,
-    });
+    await openTab(t, member, roomId);
 
     await t.action(internal.cleanup.tick, {});
 
@@ -106,12 +94,7 @@ async function goOnline(
   roomId: Id<"rooms">,
   userId: Id<"users">,
 ) {
-  await asUser(t, userId).mutation(api.presence.heartbeat, {
-    roomId,
-    userId,
-    sessionId: `s-${userId}`,
-    interval: 10000,
-  });
+  await openTab(t, userId, roomId);
 }
 
 describe("cleanup._cleanupRoom", () => {
@@ -534,12 +517,7 @@ test("cleanup withdraws the new Host's pending requests when it moves the Host",
     gameId,
     type: "hint",
   });
-  await asUser(t, member).mutation(api.presence.heartbeat, {
-    roomId,
-    userId: member,
-    sessionId: "s1",
-    interval: 10000,
-  });
+  await openTab(t, member, roomId);
 
   await t.action(internal.cleanup.tick, {});
 

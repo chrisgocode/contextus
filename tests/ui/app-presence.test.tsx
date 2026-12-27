@@ -1,13 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AppPresence } from "@/app/_components/AppPresence";
 import {
-  AppPresence,
-  HIDDEN_INTERVAL_MS,
-  VISIBLE_INTERVAL_MS,
-} from "@/app/_components/AppPresence";
+  HIDDEN_GRACE_MS,
+  usePresenceLease,
+} from "@/app/_components/use-presence-lease";
+import {
+  PRESENCE_LEASE_MS,
+  PRESENCE_RENEW_MS,
+} from "@/convex/lib/presenceTiming";
 import { act, render } from "./test-utils";
 
 const convex = vi.hoisted(() => ({
-  heartbeat: vi.fn(),
+  connect: vi.fn(),
+  renew: vi.fn(),
   disconnect: vi.fn(),
   useConvexAuth: vi.fn(),
   useQuery: vi.fn(),
@@ -19,12 +24,16 @@ vi.mock("convex/react", async () => {
     useConvex: () => ({ url: "https://convex.test" }),
     useConvexAuth: convex.useConvexAuth,
     useQuery: convex.useQuery,
-    useMutation: (reference: Parameters<typeof getFunctionName>[0]) =>
-      getFunctionName(reference) === "presence:appHeartbeat"
-        ? convex.heartbeat
-        : convex.disconnect,
+    useMutation: (reference: Parameters<typeof getFunctionName>[0]) => {
+      const name = getFunctionName(reference).replace("presence:", "");
+      if (name === "connect" || name === "renew" || name === "disconnect")
+        return convex[name];
+      throw new Error(`Unexpected mutation: ${name}`);
+    },
   };
 });
+
+const sendBeacon = vi.fn();
 
 function setHidden(hidden: boolean) {
   Object.defineProperty(document, "hidden", {
@@ -39,11 +48,29 @@ function signInAs(user: { _id: string; isAnonymous: boolean } | null) {
   convex.useQuery.mockReturnValue(user ?? undefined);
 }
 
+const alice = { _id: "alice", isAnonymous: false };
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const fire = (type: string) =>
+  act(async () => {
+    window.dispatchEvent(new Event(type));
+  });
+
+function RoomPresence({ roomId = "room" }: { roomId?: string }) {
+  usePresenceLease("alice", roomId as never);
+  return null;
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
-  convex.heartbeat.mockResolvedValue({ sessionToken: "token" });
-  convex.disconnect.mockResolvedValue(null);
+  let leases = 0;
+  convex.connect.mockReset().mockImplementation(async () => `lease${++leases}`);
+  convex.renew.mockReset().mockResolvedValue(true);
+  convex.disconnect.mockReset().mockResolvedValue(null);
+  Object.defineProperty(navigator, "sendBeacon", {
+    configurable: true,
+    value: sendBeacon,
+  });
 });
 
 afterEach(() => {
@@ -52,265 +79,82 @@ afterEach(() => {
 });
 
 describe("AppPresence", () => {
-  it("restores the heartbeat cadence and unload beacon after a connected page returns", async () => {
-    const sendBeacon = vi.fn();
-    Object.defineProperty(navigator, "sendBeacon", {
-      configurable: true,
-      value: sendBeacon,
-    });
-    signInAs({ _id: "alice", isAnonymous: false });
+  it("connects once, renews well within the lease, and disconnects on close", async () => {
+    signInAs(alice);
     const { unmount } = render(<AppPresence />);
-    await act(async () => {});
-    act(() => window.dispatchEvent(new Event("beforeunload")));
-    await act(() => vi.advanceTimersByTimeAsync(VISIBLE_INTERVAL_MS));
-    expect(convex.heartbeat).toHaveBeenCalledTimes(1);
-    act(() => window.dispatchEvent(new Event("pageshow")));
-    await act(async () => {});
-    act(() => setHidden(true));
-    await act(() => vi.advanceTimersByTimeAsync(HIDDEN_INTERVAL_MS));
-    expect(convex.heartbeat).toHaveBeenCalledTimes(4);
-    expect(convex.heartbeat).toHaveBeenLastCalledWith({
-      sessionId: expect.any(String),
-      interval: HIDDEN_INTERVAL_MS,
-    });
-    act(() => window.dispatchEvent(new Event("beforeunload")));
-    expect(sendBeacon).toHaveBeenCalledTimes(2);
-    await act(() => vi.advanceTimersByTimeAsync(HIDDEN_INTERVAL_MS));
-    expect(convex.heartbeat).toHaveBeenCalledTimes(4);
-    unmount();
-  });
+    await advance(0);
+    expect(convex.connect.mock.calls).toEqual([[{}]]);
+    expect(PRESENCE_RENEW_MS * 2).toBeLessThan(PRESENCE_LEASE_MS);
 
-  it("restarts presence after unload and page restoration, without accepting an old token", async () => {
-    const old = Promise.withResolvers<{ sessionToken: string }>();
-    convex.heartbeat
-      .mockReturnValueOnce(old.promise)
-      .mockResolvedValue({ sessionToken: "restored-token" });
-    signInAs({ _id: "alice", isAnonymous: false });
-    const { unmount } = render(<AppPresence />);
-    act(() => window.dispatchEvent(new Event("beforeunload")));
-    act(() => window.dispatchEvent(new Event("pageshow")));
-    await act(async () => {});
-    expect(convex.heartbeat).toHaveBeenCalledTimes(2);
-    expect(convex.heartbeat.mock.calls[0][0].sessionId).not.toBe(
-      convex.heartbeat.mock.calls[1][0].sessionId,
+    await advance(3 * PRESENCE_RENEW_MS);
+    expect(convex.renew.mock.calls).toEqual(
+      Array.from({ length: 3 }, () => [{ leaseId: "lease1" }]),
     );
-    await act(async () => old.resolve({ sessionToken: "old-token" }));
-    expect(convex.disconnect).toHaveBeenCalledWith({
-      sessionToken: "old-token",
-    });
-    expect(convex.disconnect).not.toHaveBeenCalledWith({
-      sessionToken: "restored-token",
-    });
-    act(() => window.dispatchEvent(new Event("pageshow")));
-    await act(() => vi.advanceTimersByTimeAsync(VISIBLE_INTERVAL_MS));
-    expect(convex.heartbeat).toHaveBeenCalledTimes(3);
+    expect(convex.connect).toHaveBeenCalledTimes(1);
+
     unmount();
-    expect(convex.disconnect).toHaveBeenCalledWith({
-      sessionToken: "restored-token",
-    });
-    act(() => window.dispatchEvent(new Event("pageshow")));
-    await act(() => vi.advanceTimersByTimeAsync(VISIBLE_INTERVAL_MS));
-    expect(convex.heartbeat).toHaveBeenCalledTimes(3);
+    expect(convex.disconnect.mock.calls).toEqual([[{ leaseId: "lease1" }]]);
+    await advance(3 * PRESENCE_RENEW_MS);
+    expect(convex.renew).toHaveBeenCalledTimes(3);
   });
 
-  it("stops scheduling on unload before token acquisition and disconnects the late token", async () => {
-    let resolve!: (result: { sessionToken: string }) => void;
-    convex.heartbeat.mockImplementationOnce(
-      () =>
-        new Promise((done) => {
-          resolve = done;
-        }),
-    );
-    const sendBeacon = vi.fn();
-    Object.defineProperty(navigator, "sendBeacon", {
-      configurable: true,
-      value: sendBeacon,
-    });
-    signInAs({ _id: "alice", isAnonymous: false });
-    const { unmount } = render(<AppPresence />);
-    window.dispatchEvent(new Event("beforeunload"));
-    await act(async () => resolve({ sessionToken: "late-token" }));
-    await act(() => vi.advanceTimersByTimeAsync(60_000));
-    expect(convex.heartbeat).toHaveBeenCalledTimes(1);
-    expect(sendBeacon).not.toHaveBeenCalled();
-    expect(convex.disconnect).toHaveBeenCalledWith({
-      sessionToken: "late-token",
-    });
-    unmount();
-  });
-
-  it("reschedules repeated visibility changes with only one timer", async () => {
-    signInAs({ _id: "alice", isAnonymous: false });
-    const { unmount } = render(<AppPresence />);
-    act(() => setHidden(true));
-    act(() => setHidden(false));
-    act(() => setHidden(true));
-    await act(() => vi.advanceTimersByTimeAsync(59_999));
-    expect(convex.heartbeat).toHaveBeenCalledTimes(4);
-    await act(() => vi.advanceTimersByTimeAsync(1));
-    expect(convex.heartbeat).toHaveBeenCalledTimes(5);
-    act(() => setHidden(false));
-    await act(() => vi.advanceTimersByTimeAsync(10_000));
-    expect(convex.heartbeat).toHaveBeenCalledTimes(7);
-    unmount();
-    await act(() => vi.advanceTimersByTimeAsync(60_000));
-    expect(convex.heartbeat).toHaveBeenCalledTimes(7);
-  });
-
-  it("retries a failed initial heartbeat and releases the acquired token", async () => {
-    convex.heartbeat.mockRejectedValueOnce(new Error("offline"));
-    signInAs({ _id: "alice", isAnonymous: false });
-    const { unmount } = render(<AppPresence />);
-    await act(() => vi.advanceTimersByTimeAsync(10_000));
-    expect(convex.heartbeat).toHaveBeenCalledTimes(2);
-    unmount();
-    expect(convex.disconnect).toHaveBeenCalledWith({ sessionToken: "token" });
-  });
-
-  it("keeps its disconnect token when a renewal fails or returns no token", async () => {
-    convex.heartbeat
-      .mockResolvedValueOnce({ sessionToken: "first-token" })
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce(null);
-    signInAs({ _id: "alice", isAnonymous: false });
-    const { unmount } = render(<AppPresence />);
-    await act(() => vi.advanceTimersByTimeAsync(20_000));
-    unmount();
-    expect(convex.disconnect).toHaveBeenCalledWith({
-      sessionToken: "first-token",
-    });
-  });
-
-  it("releases a token acquired after unmount without restarting the timer", async () => {
-    let resolve!: (result: { sessionToken: string }) => void;
-    convex.heartbeat.mockImplementationOnce(
-      () =>
-        new Promise((done) => {
-          resolve = done;
-        }),
-    );
-    signInAs({ _id: "alice", isAnonymous: false });
-    const { unmount } = render(<AppPresence />);
-    unmount();
-    await act(async () => resolve({ sessionToken: "late-token" }));
-    await act(() => vi.advanceTimersByTimeAsync(60_000));
-    expect(convex.heartbeat).toHaveBeenCalledTimes(1);
-    expect(convex.disconnect).toHaveBeenCalledWith({
-      sessionToken: "late-token",
-    });
-  });
-
-  it("isolates a late old-user heartbeat from the new user and sign-out", async () => {
-    let resolveOld!: (result: { sessionToken: string }) => void;
-    convex.heartbeat.mockImplementationOnce(
-      () =>
-        new Promise((done) => {
-          resolveOld = done;
-        }),
-    );
-    signInAs({ _id: "alice", isAnonymous: false });
-    const { rerender } = render(<AppPresence />);
-    const oldSession = convex.heartbeat.mock.calls[0][0].sessionId;
-    signInAs({ _id: "bob", isAnonymous: false });
-    rerender(<AppPresence />);
-    const newSession = convex.heartbeat.mock.calls[1][0].sessionId;
-    expect(newSession).not.toBe(oldSession);
-    await act(async () => resolveOld({ sessionToken: "alice-token" }));
-    expect(convex.disconnect).toHaveBeenCalledWith({
-      sessionToken: "alice-token",
-    });
-    expect(convex.disconnect).not.toHaveBeenCalledWith({
-      sessionToken: "token",
-    });
-    signInAs(null);
-    rerender(<AppPresence />);
-    expect(convex.disconnect).toHaveBeenCalledWith({ sessionToken: "token" });
-    await act(() => vi.advanceTimersByTimeAsync(60_000));
-    expect(convex.heartbeat).toHaveBeenCalledTimes(2);
-  });
-
-  it("disconnects immediately on sign-out even while the user query is cached", async () => {
-    signInAs({ _id: "alice", isAnonymous: false });
-    const { rerender } = render(<AppPresence />);
-    await act(() => vi.advanceTimersByTimeAsync(0));
-    convex.useConvexAuth.mockReturnValue({ isAuthenticated: false });
-    rerender(<AppPresence />);
-    expect(convex.disconnect).toHaveBeenCalledWith({ sessionToken: "token" });
-    await act(() => vi.advanceTimersByTimeAsync(60_000));
-    expect(convex.heartbeat).toHaveBeenCalledTimes(1);
-  });
-
-  it("gives each tab its own session and keeps the other tab running", async () => {
-    convex.heartbeat
-      .mockResolvedValueOnce({ sessionToken: "tab-one" })
-      .mockResolvedValueOnce({ sessionToken: "tab-two" });
-    signInAs({ _id: "alice", isAnonymous: false });
-    const first = render(<AppPresence />);
-    const second = render(<AppPresence />);
-    await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(convex.heartbeat.mock.calls[0][0].sessionId).not.toBe(
-      convex.heartbeat.mock.calls[1][0].sessionId,
-    );
-    first.unmount();
-    expect(convex.disconnect).toHaveBeenCalledWith({ sessionToken: "tab-one" });
-    expect(convex.disconnect).not.toHaveBeenCalledWith({
-      sessionToken: "tab-two",
-    });
-    await act(() => vi.advanceTimersByTimeAsync(10_000));
-    expect(convex.heartbeat).toHaveBeenCalledTimes(3);
-    second.unmount();
-  });
-
-  it("sends heartbeats while a registered user has the app open", async () => {
-    signInAs({ _id: "alice", isAnonymous: false });
+  it("stays connected in a background tab", async () => {
+    signInAs(alice);
     render(<AppPresence />);
-
-    await act(() => vi.advanceTimersByTimeAsync(VISIBLE_INTERVAL_MS));
-
-    expect(convex.heartbeat).toHaveBeenCalledTimes(2);
-    expect(convex.heartbeat).toHaveBeenLastCalledWith({
-      sessionId: expect.any(String),
-      interval: VISIBLE_INTERVAL_MS,
-    });
-  });
-
-  it("keeps a background tab online with less frequent heartbeats", async () => {
-    signInAs({ _id: "alice", isAnonymous: false });
-    render(<AppPresence />);
-
+    await advance(0);
     act(() => setHidden(true));
-    await act(() => vi.advanceTimersByTimeAsync(HIDDEN_INTERVAL_MS));
-
-    expect(convex.heartbeat).toHaveBeenCalledTimes(3);
-    expect(convex.heartbeat).toHaveBeenLastCalledWith({
-      sessionId: expect.any(String),
-      interval: HIDDEN_INTERVAL_MS,
-    });
+    await advance(PRESENCE_RENEW_MS);
+    expect(convex.renew).toHaveBeenCalledTimes(1);
     expect(convex.disconnect).not.toHaveBeenCalled();
   });
 
-  it("disconnects when the app closes", async () => {
-    signInAs({ _id: "alice", isAnonymous: false });
+  it("connects again when its lease has lapsed", async () => {
+    signInAs(alice);
     const { unmount } = render(<AppPresence />);
-    await act(() => vi.advanceTimersByTimeAsync(0));
-
+    await advance(0);
+    convex.renew.mockResolvedValueOnce(false);
+    await advance(PRESENCE_RENEW_MS);
+    expect(convex.connect).toHaveBeenCalledTimes(2);
     unmount();
-
-    expect(convex.disconnect).toHaveBeenCalledWith({ sessionToken: "token" });
+    expect(convex.disconnect.mock.calls).toEqual([[{ leaseId: "lease2" }]]);
   });
 
-  it("disconnects with a beacon when the page unloads", async () => {
-    const sendBeacon = vi.fn();
-    Object.defineProperty(navigator, "sendBeacon", {
-      configurable: true,
-      value: sendBeacon,
-    });
-    signInAs({ _id: "alice", isAnonymous: false });
+  it("retries soon after a failure, keeping the lease it has", async () => {
+    convex.connect.mockRejectedValueOnce(new Error("offline"));
+    signInAs(alice);
     const { unmount } = render(<AppPresence />);
-    await act(() => vi.advanceTimersByTimeAsync(0));
+    await advance(10_000);
+    expect(convex.connect).toHaveBeenCalledTimes(2);
+    convex.renew.mockRejectedValueOnce(new Error("offline"));
+    await advance(PRESENCE_RENEW_MS);
+    await advance(10_000);
+    expect(convex.renew).toHaveBeenCalledTimes(2);
+    expect(convex.connect).toHaveBeenCalledTimes(2);
+    unmount();
+    expect(convex.disconnect).toHaveBeenCalledTimes(1);
+  });
 
-    window.dispatchEvent(new Event("beforeunload"));
+  it("checks in as soon as a suspended tab wakes up", async () => {
+    signInAs(alice);
+    render(<AppPresence />);
+    await advance(0);
+    act(() => setHidden(true));
+    act(() => setHidden(false));
+    await advance(0);
+    expect(convex.renew).not.toHaveBeenCalled();
+    // Timers don't run while suspended; only the clock moves.
+    act(() => setHidden(true));
+    vi.setSystemTime(Date.now() + 2 * PRESENCE_LEASE_MS);
+    act(() => setHidden(false));
+    await advance(0);
+    expect(convex.renew).toHaveBeenCalledTimes(1);
+  });
 
+  it("disconnects with a beacon when the page goes away, and returns with it", async () => {
+    signInAs(alice);
+    render(<AppPresence />);
+    await advance(0);
+    await fire("pagehide");
     expect(sendBeacon).toHaveBeenCalledWith(
       "https://convex.test/api/mutation",
       expect.any(Blob),
@@ -322,13 +166,53 @@ describe("AppPresence", () => {
       reader.onload = () => resolve(String(reader.result));
       reader.readAsText(blob);
     });
-    await vi.runAllTimersAsync();
+    await advance(PRESENCE_RENEW_MS);
     expect(JSON.parse(await body)).toEqual({
       path: "presence:disconnect",
-      args: { sessionToken: "token" },
+      args: { leaseId: "lease1" },
     });
+    expect(convex.renew).not.toHaveBeenCalled();
+    expect(convex.disconnect).not.toHaveBeenCalled();
+
+    await fire("pageshow");
+    await fire("pageshow");
+    expect(convex.connect).toHaveBeenCalledTimes(2);
+  });
+
+  it("releases a lease that arrives after the tab stopped", async () => {
+    const late = Promise.withResolvers<string>();
+    convex.connect.mockReturnValueOnce(late.promise);
+    signInAs(alice);
+    const { unmount } = render(<AppPresence />);
     unmount();
     expect(convex.disconnect).not.toHaveBeenCalled();
+    await act(async () => late.resolve("late"));
+    expect(convex.disconnect.mock.calls).toEqual([[{ leaseId: "late" }]]);
+    await advance(PRESENCE_RENEW_MS);
+    expect(convex.renew).not.toHaveBeenCalled();
+  });
+
+  it("keeps a late lease of the previous user away from the next one", async () => {
+    const late = Promise.withResolvers<string>();
+    convex.connect.mockReturnValueOnce(late.promise);
+    signInAs(alice);
+    const { rerender } = render(<AppPresence />);
+    signInAs({ _id: "bob", isAnonymous: false });
+    rerender(<AppPresence />);
+    await advance(0);
+    await act(async () => late.resolve("alices"));
+    expect(convex.disconnect.mock.calls).toEqual([[{ leaseId: "alices" }]]);
+    await advance(PRESENCE_RENEW_MS);
+    expect(convex.renew.mock.calls).toEqual([[{ leaseId: "lease1" }]]);
+  });
+
+  it("disconnects on sign-out even while the user query is cached", async () => {
+    signInAs(alice);
+    const { rerender } = render(<AppPresence />);
+    await advance(0);
+    convex.useConvexAuth.mockReturnValue({ isAuthenticated: false });
+    rerender(<AppPresence />);
+    expect(convex.disconnect).toHaveBeenCalledWith({ leaseId: "lease1" });
   });
 
   it.each([
@@ -337,9 +221,39 @@ describe("AppPresence", () => {
   ])("sends nothing for %s", async (_, user) => {
     signInAs(user);
     render(<AppPresence />);
+    await advance(PRESENCE_RENEW_MS);
+    expect(convex.connect).not.toHaveBeenCalled();
+  });
+});
 
-    await act(() => vi.advanceTimersByTimeAsync(VISIBLE_INTERVAL_MS));
+describe("Room presence", () => {
+  it("connects to the Room and moves when the Room changes", async () => {
+    const { rerender } = render(<RoomPresence />);
+    await advance(0);
+    rerender(<RoomPresence roomId="next" />);
+    await advance(0);
+    expect(convex.connect.mock.calls).toEqual([
+      [{ roomId: "room" }],
+      [{ roomId: "next" }],
+    ]);
+    expect(convex.disconnect.mock.calls).toEqual([[{ leaseId: "lease1" }]]);
+  });
 
-    expect(convex.heartbeat).not.toHaveBeenCalled();
+  it("sits out a quick look at another tab but not a long one", async () => {
+    render(<RoomPresence />);
+    await advance(0);
+    act(() => setHidden(true));
+    await advance(HIDDEN_GRACE_MS - 1);
+    act(() => setHidden(false));
+    await advance(HIDDEN_GRACE_MS);
+    expect(convex.disconnect).not.toHaveBeenCalled();
+    expect(convex.connect).toHaveBeenCalledTimes(1);
+
+    act(() => setHidden(true));
+    await advance(HIDDEN_GRACE_MS);
+    expect(convex.disconnect.mock.calls).toEqual([[{ leaseId: "lease1" }]]);
+    act(() => setHidden(false));
+    await advance(0);
+    expect(convex.connect).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,17 +1,15 @@
 "use client";
 
-import usePresence from "@convex-dev/presence/react";
+import { useQuery } from "convex/react";
+import { usePresenceLease } from "@/app/_components/use-presence-lease";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
+/** Keeps the viewer present in the Room and says who else is. */
 export function usePresenceSet(
   roomId: Id<"rooms">,
-  viewerUserId: string,
+  viewerUserId: string | null,
 ): Set<string> {
-  const state = usePresence(
-    api.presence as Parameters<typeof usePresence>[0],
-    roomId,
-    viewerUserId,
-  );
-  return new Set((state ?? []).filter((p) => p.online).map((p) => p.userId));
+  usePresenceLease(viewerUserId, roomId);
+  return new Set(useQuery(api.presence.online, { roomId }));
 }

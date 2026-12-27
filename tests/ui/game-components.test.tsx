@@ -3,6 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { appError } from "@/convex/lib/errors";
 import { GuessInput } from "@/app/(app)/r/[code]/_components/GuessInput";
 import { GuessList } from "@/app/(app)/r/[code]/_components/GuessList";
+import type { GuessEntry } from "@/app/(app)/r/[code]/_components/guess-log";
 import { loadCalendar } from "@/app/(app)/r/[code]/_components/calendar-loader";
 import { GameSetupCalendar } from "@/app/(app)/r/[code]/_components/GameSetupCalendar";
 import { HintGiveupBar } from "@/app/(app)/r/[code]/_components/HintGiveupBar";
@@ -12,6 +13,8 @@ import {
   HostRequestRows,
 } from "@/app/(app)/r/[code]/_components/HostRequestRows";
 import { RequestRows } from "@/app/(app)/r/[code]/_components/RequestRows";
+import { testIds } from "@/lib/test-ids";
+import { toast } from "sonner";
 import { fakeRequests, RequestsProvider } from "./fake-requests";
 import {
   act,
@@ -26,6 +29,7 @@ import {
 const convex = vi.hoisted(() => ({
   useAction: vi.fn(),
   useMutation: vi.fn(),
+  useConvex: vi.fn(),
   useQuery: vi.fn(),
 }));
 
@@ -1131,44 +1135,157 @@ describe("HostRequestRows", () => {
 });
 
 describe("GuessList", () => {
-  const guess = (id: string, lemma: string, distance: number) => ({
-    _id: id,
-    lemma,
-    distance,
-    source: "guess",
-    userId: "alex",
-    player: { name: "Alex", image: null },
+  const game = "game" as never;
+  const player = (id: string, name: string, image: string | null = null) => ({
+    id: id as never,
+    name,
+    image,
+    isGuest: false,
+    exists: true,
   });
+  const alex = player("alex", "Alex");
+  const blair = player("blair", "Blair");
 
-  // Convex returns undefined while a subscription with new arguments loads,
-  // so each query only answers for the arguments it was loaded with.
-  function mockGuessQueries({
-    sorted,
-    found = null,
-  }: {
-    sorted: ReturnType<typeof guess>[];
-    found?: ReturnType<typeof guess> | null | "loading";
-  }) {
-    convex.useQuery.mockImplementation((reference, args) => {
-      if (args === "skip") return undefined;
-      const name = getFunctionName(reference);
-      if (name === "guesses:listForGame") {
-        return Object.keys(args).length === 1
-          ? {
-              sorted: sorted.map(({ player: _player, ...g }) => g),
-              latest: null,
-              players: { alex: { name: "Alex", image: null } },
-            }
-          : undefined;
-      }
-      if (name === "guesses:findByLemma") {
-        return found === "loading" ? undefined : found;
-      }
-      throw new Error(`Unexpected query: ${name}`);
+  // The server's side: a log whose newest row is pushed and whose rows are
+  // loaded on request.
+  let log: GuessEntry[];
+  let loads: number[];
+  const query = vi.fn();
+
+  function land(lemma: string, distance: number, userId = "alex") {
+    const at = log.length + 1;
+    log.push({
+      _id: `row${at}` as never,
+      userId: userId as never,
+      lemma,
+      distance,
+      source: "guess",
+      createdAt: at,
+      count: at,
     });
   }
 
-  it("renders shared player updates and Latest from the player map", async () => {
+  beforeEach(() => {
+    log = [];
+    loads = [];
+    query.mockReset();
+    query.mockImplementation(
+      async (_: unknown, { after }: { after: number }) => {
+        loads.push(after);
+        return {
+          entries: log.filter((entry) => entry.createdAt >= after),
+          players: [alex, blair],
+          isDone: true,
+        };
+      },
+    );
+    convex.useConvex.mockReturnValue({ query });
+    convex.useQuery.mockImplementation((reference) => {
+      expect(getFunctionName(reference)).toBe("guesses:latest");
+      return log.at(-1) ?? null;
+    });
+  });
+
+  const list = (
+    props: Partial<React.ComponentProps<typeof GuessList>> = {},
+  ) => (
+    <GuessList
+      gameId={game}
+      revision={0}
+      members={[alex, blair]}
+      duplicate={null}
+      {...props}
+    />
+  );
+  const listed = () =>
+    [...screen.getByTestId(testIds.guessList).children]
+      .slice(1)
+      .map((row) => row.querySelector(".truncate")?.textContent);
+
+  it("prompts for a first guess when there are none", () => {
+    render(list());
+    expect(screen.getByText("No guesses yet. Type one!")).toBeVisible();
+    expect(loads).toEqual([]);
+  });
+
+  it("follows a Game from its start without loading the log", async () => {
+    const page = render(list());
+    land("far", 900);
+    page.rerender(list());
+    land("near", 3, "blair");
+    page.rerender(list());
+    await act(async () => {});
+    expect(listed()).toEqual(["near", "far"]);
+    expect(screen.getByText("Latest").parentElement).toHaveTextContent("near");
+    expect(loads).toEqual([]);
+  });
+
+  it("loads the log once when opened mid-Game", async () => {
+    land("far", 900);
+    land("near", 3);
+    const page = render(list());
+    expect(screen.queryByText("All guesses (closest first)")).toBeNull();
+    await waitFor(() => expect(listed()).toEqual(["near", "far"]));
+    land("middle", 400);
+    page.rerender(list());
+    await act(async () => {});
+    expect(listed()).toEqual(["near", "middle", "far"]);
+    expect(loads).toEqual([0]);
+  });
+
+  it("fills in guesses it missed, keeping the list meanwhile", async () => {
+    const page = render(list());
+    land("one", 100);
+    page.rerender(list());
+    land("two", 200);
+    land("three", 300);
+    page.rerender(list());
+    expect(listed()).toEqual(["one"]);
+    await waitFor(() => expect(listed()).toEqual(["one", "two", "three"]));
+    expect(loads).toEqual([1]);
+  });
+
+  it("loads rows that carry no count", async () => {
+    land("old", 100);
+    log[0].count = null;
+    render(list());
+    await waitFor(() => expect(listed()).toEqual(["old"]));
+  });
+
+  it("loads the log again when a merge changes who guessed", async () => {
+    land("one", 100, "guest");
+    const page = render(list());
+    await waitFor(() => expect(listed()).toEqual(["one"]));
+    log[0].userId = "blair" as never;
+    page.rerender(list({ revision: 1 }));
+    expect(listed()).toEqual(["one"]);
+    await waitFor(() => expect(screen.getAllByText("B")).toHaveLength(2));
+    expect(loads).toEqual([0]);
+  });
+
+  it("starts over for another Game", async () => {
+    const page = render(list());
+    land("one", 100);
+    page.rerender(list());
+    expect(listed()).toEqual(["one"]);
+    log = [];
+    page.rerender(list({ gameId: "next" as never }));
+    expect(screen.getByText("No guesses yet. Type one!")).toBeVisible();
+  });
+
+  it("reports a failed load", async () => {
+    land("one", 100);
+    land("two", 100);
+    query.mockRejectedValue(new Error("offline"));
+    render(list());
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Could not load guesses. Refresh to try again.",
+      ),
+    );
+  });
+
+  it("shows members' current names and keeps those who left", async () => {
     vi.stubGlobal(
       "Image",
       class extends EventTarget {
@@ -1180,101 +1297,55 @@ describe("GuessList", () => {
         }
       },
     );
-    const sorted = [
-      guess("one", "apple", 1),
-      guess("two", "pear", 2),
-      { ...guess("three", "peach", 3), userId: "guest" },
-    ];
-    let name = "Alex";
-    let image: string | null = null;
-    convex.useQuery.mockImplementation((reference, args) => {
-      if (args === "skip") return undefined;
-      if (getFunctionName(reference) === "guesses:listForGame")
-        return {
-          sorted: sorted.map(({ player: _player, ...g }) => g),
-          latest: { ...guess("latest", "distant", 501), userId: "deleted" },
-          players: {
-            alex: { name, image },
-            guest: { name: "Guest", image: null },
-            deleted: { name: "Player", image: null },
-          },
-        };
-      return null;
-    });
-    const page = render(
-      <GuessList gameId={"game" as never} duplicate={null} />,
+    const page = render(list());
+    land("one", 100);
+    page.rerender(list());
+    land("two", 200, "blair");
+    page.rerender(list());
+    // Blair's guess is both in the list and the latest.
+    expect(screen.getAllByText("B", { exact: true })).toHaveLength(2);
+    const image = "https://example.com/avatar.png";
+    page.rerender(list({ members: [player("alex", "Renamed", image)] }));
+    expect(screen.getAllByText("B", { exact: true })).toHaveLength(2);
+    expect(await screen.findByRole("img", { name: "Renamed" })).toHaveAttribute(
+      "src",
+      image,
     );
-    expect(screen.getAllByText("A", { exact: true })).toHaveLength(2);
-    expect(screen.getByText("G", { exact: true })).toBeVisible();
-    expect(screen.getByText("P", { exact: true })).toBeVisible();
-    expect(screen.getByText("Latest")).toBeVisible();
-    name = "Renamed";
-    page.rerender(<GuessList gameId={"game" as never} duplicate={null} />);
-    expect(screen.getAllByText("R", { exact: true })).toHaveLength(2);
-    image = "https://example.com/avatar.png";
-    page.rerender(<GuessList gameId={"game" as never} duplicate={null} />);
-    await waitFor(() =>
-      expect(screen.getAllByRole("img", { name: "Renamed" })).toHaveLength(2),
-    );
-    for (const avatar of screen.getAllByRole("img", { name: "Renamed" }))
-      expect(avatar).toHaveAttribute("src", image);
-  });
-
-  it("prompts for a first guess when there are none", () => {
-    mockGuessQueries({ sorted: [] });
-    render(<GuessList gameId={"game" as never} duplicate={null} />);
-    expect(screen.getByText("No guesses yet. Type one!")).toBeVisible();
   });
 
   it("keeps the list and highlights the repeated guess on a duplicate", () => {
-    mockGuessQueries({
-      sorted: [guess("close", "near", 1), guess("far", "apple", 40)],
-    });
-    const { rerender } = render(
-      <GuessList gameId={"game" as never} duplicate={null} />,
-    );
-    rerender(<GuessList gameId={"game" as never} duplicate="apple" />);
-
+    const page = render(list());
+    for (const [lemma, distance] of [
+      ["near", 1],
+      ["apple", 40],
+    ] as const) {
+      land(lemma, distance);
+      page.rerender(list());
+    }
+    page.rerender(list({ duplicate: "near" }));
     expect(screen.getByText("All guesses (closest first)")).toBeVisible();
     expect(
       screen.getByRole("status", { name: "Already guessed" }),
-    ).toHaveTextContent("apple");
+    ).toHaveTextContent("near");
     expect(screen.queryByText("Earlier guess")).toBeNull();
-    expect(
-      convex.useQuery.mock.calls.some(
-        ([reference, args]) =>
-          getFunctionName(reference) === "guesses:findByLemma" &&
-          args !== "skip",
-      ),
-    ).toBe(false);
   });
 
-  it("confirms a duplicate outside the displayed list while it loads", () => {
-    mockGuessQueries({ sorted: [guess("close", "near", 1)], found: "loading" });
-
-    render(<GuessList gameId={"game" as never} duplicate="distant" />);
-    expect(screen.getByText("All guesses (closest first)")).toBeVisible();
+  it("confirms a duplicate whose row hasn't arrived", () => {
+    const page = render(list());
+    land("near", 1);
+    page.rerender(list({ duplicate: "distant" }));
     expect(
       screen.getByRole("status", { name: "Already guessed" }),
     ).toHaveTextContent(/distant\s*\(already guessed\)/);
   });
 
-  it("shows a repeated guess outside the displayed list", () => {
-    mockGuessQueries({
-      sorted: [guess("close", "near", 1)],
-      found: guess("far", "distant", 500),
-    });
-
-    render(<GuessList gameId={"game" as never} duplicate="distant" />);
-    expect(convex.useQuery).toHaveBeenCalledWith(expect.anything(), {
-      gameId: "game",
-      lemma: "distant",
-    });
-    expect(
-      screen.getByRole("status", { name: "Already guessed" }),
-    ).toHaveTextContent("distant");
-    expect(screen.getByText("Earlier guess")).toBeVisible();
+  it("shows a repeated guess outside the displayed list", async () => {
+    land("distant", 5000);
+    for (let i = 0; i < 500; i++) land(`word${i}`, i);
+    render(list({ duplicate: "distant" }));
+    expect(await screen.findByText("Earlier guess")).toBeVisible();
     expect(screen.getAllByText("distant", { exact: true })).toHaveLength(2);
+    expect(listed()).toHaveLength(500);
   });
 });
 

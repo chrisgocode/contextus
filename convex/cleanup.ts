@@ -7,21 +7,29 @@ import {
   internalQuery,
 } from "./_generated/server";
 import { expireGuest } from "./lib/accountLifecycle";
+import { isOnlineIn } from "./lib/presence";
 import { depart } from "./lib/roomMembership";
 
 export const GUEST_CLEANUP_ROW_BUDGET = 100;
 
 const ROOM_CLEANUP_PAGE_SIZE = 50;
 
-export const _listActiveRoomIds = internalQuery({
+// The active Rooms on one page whose Host is offline. The rest have nothing to
+// settle, and leaving them out here spares each a transaction per pass.
+export const _listUnattendedRoomIds = internalQuery({
   args: { cursor: v.union(v.string(), v.null()) },
   handler: async (ctx, { cursor }) => {
     const result = await ctx.db
       .query("rooms")
       .withIndex("by_status", (q) => q.eq("status", "active"))
       .paginate({ cursor, numItems: ROOM_CLEANUP_PAGE_SIZE });
+    const attended = await Promise.all(
+      result.page.map((room) => isOnlineIn(ctx, room._id, room.hostUserId)),
+    );
     return {
-      roomIds: result.page.map((r) => r._id),
+      roomIds: result.page
+        .filter((_, index) => !attended[index])
+        .map((room) => room._id),
       isDone: result.isDone,
       continueCursor: result.continueCursor,
     };
@@ -112,7 +120,7 @@ export const tick = internalAction({
       isDone,
       continueCursor,
     }: { roomIds: Id<"rooms">[]; isDone: boolean; continueCursor: string } =
-      await ctx.runQuery(internal.cleanup._listActiveRoomIds, {
+      await ctx.runQuery(internal.cleanup._listUnattendedRoomIds, {
         cursor: cursor ?? null,
       });
     await Promise.all(

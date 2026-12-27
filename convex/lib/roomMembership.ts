@@ -4,28 +4,25 @@
 //
 // The Host invariant holds after every function here: the Host is a live
 // member, or the Room is ended.
-import { Presence } from "@convex-dev/presence";
-import { components } from "../_generated/api";
 import { type JoinSource, track } from "../analytics";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { appError } from "./errors";
+import { latestGuess } from "./guessLog";
 import { endInvite, endInvitesForRoom } from "./invites";
 import { withdrawAllFor } from "./pendingRequests";
+import { isOnlineIn, onlineIn } from "./presence";
 
 type ReadCtx = Pick<QueryCtx, "db">;
 type WriteCtx = Pick<MutationCtx, "db">;
-// Host succession asks who is online, which reads the presence component.
-export type RoomCtx = Pick<MutationCtx, "db" | "runQuery">;
 
 // A Room nobody is online in ends after this long without activity.
 export const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 
 const MAX_GUEST_ACTIVE_ROOMS = 3;
 
-// Its own client rather than the one in `presence.ts`, which imports the
-// access guards that import this module.
-const presence = new Presence(components.presence);
+// How far a Room's recorded activity may lag behind its latest Guess.
+export const GUESS_ACTIVITY_INTERVAL_MS = 5 * 60 * 1000;
 
 export async function findMembership(
   ctx: ReadCtx,
@@ -58,18 +55,24 @@ function canHost(state: MembershipState): boolean {
   return state === "live" || state === "retained";
 }
 
+export function isLiveMembership(
+  room: Doc<"rooms">,
+  membership: Doc<"roomMembers"> | null,
+): boolean {
+  return membershipState(room, membership) === "live";
+}
+
 export async function isLiveMember(
   ctx: ReadCtx,
   room: Doc<"rooms">,
   userId: Id<"users">,
 ): Promise<boolean> {
   if (room.status !== "active") return false;
-  return (
-    membershipState(room, await findMembership(ctx, room._id, userId)) ===
-    "live"
-  );
+  return isLiveMembership(room, await findMembership(ctx, room._id, userId));
 }
 
+// When the Room was last active, for ordering Rooms. It can lag behind a Game's
+// Guesses by up to GUESS_ACTIVITY_INTERVAL_MS.
 export async function lastRoomActivityAt(
   ctx: ReadCtx,
   roomId: Id<"rooms">,
@@ -95,6 +98,39 @@ export async function touchRoomActivity(
   } else {
     await ctx.db.patch("roomActivity", existing._id, { lastActivityAt: now });
   }
+}
+
+// Records a Guess at `now` as Room activity, given when the Game's previous one
+// landed. Writes once per interval of play: the first Guess of each interval
+// moves the recorded time, and the rest are within it.
+export async function noteGuessActivity(
+  ctx: WriteCtx,
+  roomId: Id<"rooms">,
+  previousAt: number | null,
+  now: number,
+): Promise<void> {
+  const interval = (at: number) => Math.floor(at / GUESS_ACTIVITY_INTERVAL_MS);
+  if (previousAt !== null && interval(previousAt) === interval(now)) return;
+  await touchRoomActivity(ctx, roomId, now);
+}
+
+// Whether nothing has happened in the Room for the idle timeout. The latest
+// Guess is only read when the recorded activity alone would end the Room.
+async function isPastIdleTimeout(
+  ctx: ReadCtx,
+  roomId: Id<"rooms">,
+  now: number,
+): Promise<boolean> {
+  if (now - (await lastRoomActivityAt(ctx, roomId)) <= IDLE_TIMEOUT_MS) {
+    return false;
+  }
+  const game = await ctx.db
+    .query("games")
+    .withIndex("by_room_started", (q) => q.eq("roomId", roomId))
+    .order("desc")
+    .first();
+  const guess = game === null ? null : await latestGuess(ctx, game._id);
+  return guess === null || now - guess.createdAt > IDLE_TIMEOUT_MS;
 }
 
 async function requireGuestRoomSlot(ctx: ReadCtx, userId: Id<"users">) {
@@ -233,7 +269,7 @@ export type DepartureOutcome = {
 };
 
 export async function depart(
-  ctx: RoomCtx,
+  ctx: WriteCtx,
   roomId: Id<"rooms">,
   departure: Departure,
   now: number,
@@ -302,7 +338,7 @@ async function vacate(
 // there is no successor, or when an idle check finds nobody online past the
 // idle timeout.
 async function settleHost(
-  ctx: RoomCtx,
+  ctx: WriteCtx,
   room: Doc<"rooms">,
   departure: Departure,
   now: number,
@@ -327,6 +363,11 @@ async function settleHost(
     return { settled: moved ? "moved" : "kept", membersScanned: 0 };
   }
 
+  // Nearly every idle check ends here, without reading the other members.
+  if (idle && canHost(host) && (await isOnlineIn(ctx, room._id, hostUserId))) {
+    return { settled: "kept", membersScanned: 0 };
+  }
+
   const memberships = await ctx.db
     .query("roomMembers")
     .withIndex("by_room_user", (q) => q.eq("roomId", room._id))
@@ -336,7 +377,7 @@ async function settleHost(
     .filter((member) => canHost(membershipState(room, member)))
     .sort((a, b) => a.joinedAt - b.joinedAt);
   const online = active
-    ? await onlineUserIds(ctx, room._id)
+    ? await onlineIn(ctx, room._id)
     : new Set<Id<"users">>();
   const decision = decideSuccession({
     roomStatus: room.status,
@@ -349,7 +390,7 @@ async function settleHost(
     idleDeadlinePassed:
       idle &&
       !candidates.some((member) => online.has(member.userId)) &&
-      now - (await lastRoomActivityAt(ctx, room._id)) > IDLE_TIMEOUT_MS,
+      (await isPastIdleTimeout(ctx, room._id, now)),
   });
   switch (decision.kind) {
     case "keep":
@@ -417,16 +458,4 @@ async function seatHost(
 ) {
   await ctx.db.patch("rooms", roomId, { hostUserId: userId });
   await withdrawAllFor(ctx, { roomId, userId });
-}
-
-async function onlineUserIds(
-  ctx: Pick<MutationCtx, "runQuery">,
-  roomId: Id<"rooms">,
-): Promise<Set<Id<"users">>> {
-  const list = await presence.listRoom(ctx, roomId, true);
-  const out = new Set<Id<"users">>();
-  for (const entry of list) {
-    out.add(entry.userId as Id<"users">);
-  }
-  return out;
 }

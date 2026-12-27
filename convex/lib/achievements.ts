@@ -8,6 +8,7 @@ import {
   matchingSolveRules,
 } from "./achievementRules";
 import { dateForContextoGameId } from "./dates";
+import { type ColorBucket, classifyDistance } from "./distanceColor";
 import {
   DEFAULT_TIME_ZONE,
   type LocalTime,
@@ -99,14 +100,6 @@ const STREAK_LOOKBACK_DAYS = Math.max(
   ...counterRulesFor("streakDays").map((rule) => rule.threshold),
 );
 
-type ColorBucket = "green" | "yellow" | "red";
-
-export function classifyDistance(distance: number): ColorBucket {
-  if (distance <= 300) return "green";
-  if (distance <= 1500) return "yellow";
-  return "red";
-}
-
 export type AchievementStats = {
   redGuesses: number;
   yellowGuesses: number;
@@ -134,8 +127,18 @@ export type AcceptedGuessEvent = {
   distance: number;
   source: "guess" | "hint";
   won: boolean;
+  // Real Guesses by every player in the Game, this one included.
+  teamGuessCount: number;
   now: number;
 };
+
+const COLOR_COUNTERS = {
+  red: "redGuesses",
+  yellow: "yellowGuesses",
+  green: "greenGuesses",
+} as const satisfies Record<ColorBucket, CounterRuleId>;
+
+export type ColorCounter = (typeof COLOR_COUNTERS)[ColorBucket];
 
 export type AchievementRepository = {
   getOrCreateStats(userId: Id<"users">): Promise<AchievementStats>;
@@ -153,10 +156,19 @@ export type AchievementRepository = {
     achievementId: AchievementId,
     now: number,
   ): Promise<boolean>;
-  recordRealGuess(event: AcceptedGuessEvent): Promise<{
+  // Records the Guess in the player's lifetime and per-Game stats, counting it
+  // under `color`.
+  recordRealGuess(
+    event: AcceptedGuessEvent,
+    color: ColorCounter,
+  ): Promise<{
+    colorTotal: number;
     playerStats: GamePlayerStats;
-    history: UserGameHistoryState;
+    // The player's history for the puzzle, read only when `resumed` is false.
+    history: UserGameHistoryState | null;
     isFirstEverAttemptForPuzzle: boolean;
+    // The player's previous Guess was in this Game too.
+    resumed: boolean;
   }>;
   listActiveGuessers(gameId: Id<"games">): Promise<Id<"users">[]>;
   markSolvedOnce(
@@ -165,7 +177,6 @@ export type AchievementRepository = {
     contextoGameId: number,
     now: number,
   ): Promise<boolean>;
-  countTeamRealGuesses(gameId: Id<"games">): Promise<number>;
   getTimeZone(userId: Id<"users">): Promise<string | undefined>;
   // Returns false if the user already has a solve on `dayKey`.
   recordSolveDay(userId: Id<"users">, dayKey: string): Promise<boolean>;
@@ -233,13 +244,25 @@ export function createAchievementService(deps: {
 
     if (event.source !== "guess") return newlyUnlockedAchievementIds;
 
-    const { playerStats, history, isFirstEverAttemptForPuzzle } =
-      await deps.repo.recordRealGuess(event);
-    await applyColorAchievements(
+    const color = COLOR_COUNTERS[classify(event.distance)];
+    const {
+      colorTotal,
+      playerStats,
+      history,
+      isFirstEverAttemptForPuzzle,
+      resumed,
+    } = await deps.repo.recordRealGuess(event, color);
+    // Counters climb one at a time, so most Guesses can only unlock what their
+    // new total lands on. The first Guess after coming to a Game checks every
+    // threshold, which catches achievements added since.
+    const thresholds = resumed ? "reached now" : "all";
+    await applyCounterRules(
       event.userId,
-      event.distance,
+      color,
+      colorTotal,
       event.now,
       unlockForUser,
+      thresholds,
     );
     await applyCounterRules(
       event.userId,
@@ -247,12 +270,12 @@ export function createAchievementService(deps: {
       playerStats.realGuessCount,
       event.now,
       unlockForUser,
+      thresholds,
     );
 
-    let teamGuessCount: number | null = null;
+    const teamGuessCount = event.won ? event.teamGuessCount : null;
     if (event.won) {
       const activeGuessers = await deps.repo.listActiveGuessers(event.gameId);
-      teamGuessCount = await deps.repo.countTeamRealGuesses(event.gameId);
       for (const participantUserId of activeGuessers) {
         const isNewSolve = await deps.repo.markSolvedOnce(
           participantUserId,
@@ -303,7 +326,7 @@ export function createAchievementService(deps: {
       event.userId,
       {
         distance: event.distance,
-        hasSolvedPuzzleBefore: history.firstSolvedAt !== undefined,
+        hasSolvedPuzzleBefore: history?.firstSolvedAt !== undefined,
         isFirstEverAttemptForPuzzle,
         playerStats,
         teamGuessCount,
@@ -313,49 +336,6 @@ export function createAchievementService(deps: {
       unlockForUser,
     );
     return newlyUnlockedAchievementIds;
-  }
-
-  async function applyColorAchievements(
-    userId: Id<"users">,
-    distance: number,
-    now: number,
-    unlockForUser: (
-      userId: Id<"users">,
-      achievementId: AchievementId,
-      now: number,
-    ) => Promise<void>,
-  ) {
-    const stats = await deps.repo.getOrCreateStats(userId);
-    const bucket = classify(distance);
-    if (bucket === "red") {
-      stats.redGuesses += 1;
-      await applyCounterRules(
-        userId,
-        "redGuesses",
-        stats.redGuesses,
-        now,
-        unlockForUser,
-      );
-    } else if (bucket === "yellow") {
-      stats.yellowGuesses += 1;
-      await applyCounterRules(
-        userId,
-        "yellowGuesses",
-        stats.yellowGuesses,
-        now,
-        unlockForUser,
-      );
-    } else {
-      stats.greenGuesses += 1;
-      await applyCounterRules(
-        userId,
-        "greenGuesses",
-        stats.greenGuesses,
-        now,
-        unlockForUser,
-      );
-    }
-    await deps.repo.saveStats(userId, stats);
   }
 
   async function applySolveTotals(
@@ -442,10 +422,15 @@ export function createAchievementService(deps: {
       achievementId: AchievementId,
       now: number,
     ) => Promise<void>,
+    thresholds: "all" | "reached now" = "all",
   ) {
     for (const rule of evaluateCounterRules(counterId, value)) {
       if (!isActiveAchievement(rule.achievementId)) continue;
-      await updateProgress(userId, rule.achievementId, value, now);
+      // Profiles read progress on the other counters from the counters.
+      if (counterId === "streakDays") {
+        await updateProgress(userId, rule.achievementId, value, now);
+      }
+      if (thresholds === "reached now" && value !== rule.threshold) continue;
       if (rule.shouldUnlock) {
         await unlockForUser(userId, rule.achievementId, now);
       }

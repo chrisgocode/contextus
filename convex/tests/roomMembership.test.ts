@@ -10,7 +10,9 @@ import {
 } from "../lib/roomMembership";
 import {
   asUser,
+  closeTab,
   finishScheduledFunctions,
+  openTab,
   seedUser,
   sessionOf,
   setupTest,
@@ -197,12 +199,7 @@ test.each(scenarios)(
     }
     for (const key of scenario.online ?? []) {
       const userId = seeded[key]!;
-      await asUser(t, userId).mutation(api.presence.heartbeat, {
-        roomId,
-        userId,
-        sessionId: `s-${userId}`,
-        interval: 10000,
-      });
+      await openTab(t, userId, roomId);
     }
 
     await scenario.depart(seeded);
@@ -257,12 +254,7 @@ test.each(["left", "expired", "merged", "idle"] as const)(
         break;
       }
       case "idle":
-        await asUser(t, member).mutation(api.presence.heartbeat, {
-          roomId,
-          userId: member,
-          sessionId: "member",
-          interval: 10000,
-        });
+        await openTab(t, member, roomId);
         await t.mutation(internal.cleanup._cleanupRoom, { roomId });
         break;
     }
@@ -490,21 +482,13 @@ test.each(["before", "after"] as const)(
       {},
     );
     await asUser(t, member).mutation(api.rooms.join, { code });
-    const heartbeat = (userId: Id<"users">) =>
-      asUser(t, userId).mutation(api.presence.heartbeat, {
-        roomId,
-        userId,
-        sessionId: `session-${userId}`,
-        interval: 10000,
-      });
-    const connection = await heartbeat(host);
-    await asUser(t, host).mutation(api.presence.disconnect, {
-      sessionToken: connection!.sessionToken,
-    });
-    await heartbeat(member);
-    if (returning === "before") await heartbeat(host);
+    const connect = (userId: Id<"users">) => openTab(t, userId, roomId);
+    const connection = await connect(host);
+    await closeTab(t, connection);
+    await connect(member);
+    if (returning === "before") await connect(host);
     await t.mutation(internal.cleanup._cleanupRoom, { roomId });
-    if (returning === "after") await heartbeat(host);
+    if (returning === "after") await connect(host);
     await t.mutation(internal.cleanup._cleanupRoom, { roomId });
 
     expect(

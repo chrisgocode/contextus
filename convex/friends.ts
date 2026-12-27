@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { onlineFirst, statusOf } from "./lib/friendStatus";
 import { playerFromUser } from "./lib/player";
 import { internalMutation, mutation, query } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { getCurrentUserId, requireRegisteredUser, requireUser } from "./access";
 import {
@@ -125,17 +125,21 @@ export const _expireInvite = internalMutation({
   },
 });
 
+async function friendPlayer(ctx: QueryCtx, user: Doc<"users">) {
+  return {
+    ...(await playerFromUser(ctx, user._id, user)),
+    username: user.username ?? null,
+  };
+}
+
+async function loadUsers(ctx: QueryCtx, ids: Id<"users">[]) {
+  const users = await Promise.all(ids.map((id) => ctx.db.get("users", id)));
+  return users.filter((user) => user !== null);
+}
+
 async function loadFriendPlayers(ctx: QueryCtx, ids: Id<"users">[]) {
-  const players = await Promise.all(
-    ids.map(async (id) => {
-      const user = await ctx.db.get("users", id);
-      return {
-        ...(await playerFromUser(ctx, id, user)),
-        username: user?.username ?? null,
-      };
-    }),
-  );
-  return players.filter((player) => player.exists);
+  const users = await loadUsers(ctx, ids);
+  return await Promise.all(users.map((user) => friendPlayer(ctx, user)));
 }
 
 // Everything the friends panel shows, in one subscription. Given a Room the
@@ -152,15 +156,15 @@ export const overview = query({
       listIncoming(ctx, userId),
       listOutgoing(ctx, userId),
     ]);
-    const [friends, incoming, outgoing] = await Promise.all(
-      [friendIds, senders, recipientIds].map((ids) =>
-        loadFriendPlayers(ctx, ids),
-      ),
-    );
+    const [friends, incoming, outgoing] = await Promise.all([
+      loadUsers(ctx, friendIds),
+      loadFriendPlayers(ctx, senders),
+      loadFriendPlayers(ctx, recipientIds),
+    ]);
     const friendsWithStatus = await Promise.all(
       friends.map(async (friend) => ({
-        ...friend,
-        status: await statusOf(ctx, friend.id),
+        ...(await friendPlayer(ctx, friend)),
+        status: await statusOf(ctx, friend),
       })),
     );
     friendsWithStatus.sort(

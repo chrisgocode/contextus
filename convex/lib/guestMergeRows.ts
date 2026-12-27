@@ -1,13 +1,15 @@
 import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx } from "../_generated/server";
 import { reconcileHistory } from "./achievementTransitions";
 import { applyCounterAchievements } from "../achievements";
-import { type RoomCtx, depart } from "./roomMembership";
+import { settleCurrentGame } from "./playerGameStats";
+import { depart } from "./roomMembership";
 
 // Per-row merge handlers registered in `accountLifecycle.ts` and run by the
 // batched merge in `guestMerge.ts`. Each one moves a guest row onto the
 // target user, combining it with the target's matching row when there is one.
 
-type MergeCtx = RoomCtx;
+type MergeCtx = Pick<MutationCtx, "db">;
 
 // What a merge carries between rows. `guestMerge.ts` loads it from the
 // `guestMerges` job and saves `overlappingSolves` back after each batch.
@@ -52,6 +54,12 @@ export async function mergeGuess(
 ) {
   const { targetUserId } = merge;
   await ctx.db.patch("gameGuesses", row._id, { userId: targetUserId });
+  const game = await ctx.db.get("games", row.gameId);
+  if (game?.status === "in_progress") {
+    await ctx.db.patch("games", game._id, {
+      logRevision: (game.logRevision ?? 0) + 1,
+    });
+  }
 }
 
 export async function mergeRequest(
@@ -215,10 +223,14 @@ export async function mergeSolveDay(
 
 export async function mergeGamePlayerStats(
   ctx: MergeCtx,
-  row: Doc<"gamePlayerStats">,
+  stale: Doc<"gamePlayerStats">,
   merge: MergeState,
 ) {
   const { targetUserId } = merge;
+  await settleCurrentGame(ctx, stale.userId);
+  await settleCurrentGame(ctx, targetUserId);
+  const row = await ctx.db.get("gamePlayerStats", stale._id);
+  if (row === null) return;
   const existing = await ctx.db
     .query("gamePlayerStats")
     .withIndex("by_game_user", (q) =>

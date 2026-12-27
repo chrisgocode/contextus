@@ -9,7 +9,6 @@ import {
   query,
 } from "./_generated/server";
 import {
-  isHost,
   requireHostByRoom,
   requireLiveMemberByGame,
   requireMemberByGame,
@@ -39,10 +38,12 @@ export const listPending = query({
     const access = await tryMemberByGame(ctx, { gameId });
     if (access === null) return [];
     const { userId, room } = access;
+    // tryMemberByGame already checked that the viewer is still a member.
+    const isHost = room.hostUserId === userId;
     const rows = await livePendingFor(
       ctx,
       gameId,
-      { userId, isHost: await isHost(ctx, room, userId) },
+      { userId, isHost },
       Date.now(),
     );
     const players = await loadPlayers(
