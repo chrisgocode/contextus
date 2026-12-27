@@ -59,7 +59,7 @@
     "convex-test": "^0.0.76",
     "dotenv": "^18.0.10",
     "husky": "^9.1.7",
-    "jsdom": "^30.1.3",
+    "jsdom": "^31.3.0",
     "oauth2-mock-server": "^9.5.0",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.98.0",
