@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.4.4](https://github.com/chrisgocode/contextus/compare/v0.4.3...v0.4.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* give each PR preview one URL so sign-in survives a push ([#312](https://github.com/chrisgocode/contextus/issues/312)) ([655ef77](https://github.com/chrisgocode/contextus/commit/655ef770e6ec9176788ef15bdb158676b801af73))
+
+
+### Performance Improvements
+
+* cut Convex database I/O on guesses and presence ([#318](https://github.com/chrisgocode/contextus/issues/318)) ([b4a5151](https://github.com/chrisgocode/contextus/commit/b4a5151e8324d252a9c0496febdadee13327ba2b))
+
+
+### Dependencies
+
+* bump jsdom from 30.1.3 to 31.3.0 ([#308](https://github.com/chrisgocode/contextus/issues/308)) ([1a6b9e3](https://github.com/chrisgocode/contextus/commit/1a6b9e3a496285d8d17017cfe7b8036e33298eb6))
+* bump the actions group across 1 directory with 3 updates ([#310](https://github.com/chrisgocode/contextus/issues/310)) ([e70d301](https://github.com/chrisgocode/contextus/commit/e70d301df81cdc661c3950666063ba16da63866a))
+* bump the actions group with 2 updates ([#315](https://github.com/chrisgocode/contextus/issues/315)) ([dbbb53a](https://github.com/chrisgocode/contextus/commit/dbbb53aeb4957bba910edb5230ebccf1d9f61a4b))
+* bump the minor-and-patch group across 1 directory with 28 updates ([#317](https://github.com/chrisgocode/contextus/issues/317)) ([275bd74](https://github.com/chrisgocode/contextus/commit/275bd74229da8cfa9f77fdfa54595508795cb4ba))
+
 ## [0.4.3](https://github.com/chrisgocode/contextus/compare/v0.4.2...v0.4.3) (2026-11-06)
 
 
