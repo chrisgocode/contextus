@@ -358,6 +358,30 @@ test("listForGame returns the newest guess as latest beyond the 500 closest", as
   expect(players[other].name).toBe("Other");
 });
 
+test("listForGame keeps the closest guesses however early they landed", async () => {
+  const t = setupTest();
+  const { host, gameId } = await startedGame(t);
+  await t.run(async (ctx) => {
+    for (let i = 0; i <= 2000; i++) {
+      await ctx.db.insert("gameGuesses", {
+        gameId,
+        userId: host,
+        lemma: i === 0 ? "early" : `word${i}`,
+        distance: i === 0 ? 1 : 1000 + i,
+        source: "guess",
+        createdAt: i,
+      });
+    }
+  });
+  const { sorted, latest } = await asUser(t, host).query(
+    api.guesses.listForGame,
+    { gameId },
+  );
+  expect(sorted).toHaveLength(500);
+  expect(sorted[0].lemma).toBe("early");
+  expect(latest?.lemma).toBe("word2000");
+});
+
 test("listForGame returns sorted asc + latest", async () => {
   const t = setupTest();
   fakeWordOracle({

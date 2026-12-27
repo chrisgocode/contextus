@@ -2,7 +2,7 @@
 
 import { useConvex, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { reportClientError } from "@/lib/report-error";
@@ -84,10 +84,21 @@ export function useGuessLog(
     latest != null &&
     (outdated || (!log.entries.has(latest._id) && !isNextEntry(log, latest)));
   const latestId = latest?._id;
-  const after = outdated ? 0 : newestCreatedAt(log);
+  // How the last load ended. One that got nowhere names the row it was after,
+  // and the next attempt waits for a newer one.
+  const [lastLoad, setLastLoad] = useState<{ stuckAt?: string }>({});
+  const stuck = lastLoad.stuckAt !== undefined && lastLoad.stuckAt === latestId;
+  // Read when a load starts and not a reason to start over: rows that land
+  // during a load must not cancel it, or a fast Game would never catch up.
+  const startingPoint = useEffectEvent(() => ({
+    wanted: latestId,
+    known: outdated ? emptyLog(gameId, revision).entries : log.entries,
+    after: outdated ? 0 : newestCreatedAt(log),
+  }));
   useEffect(() => {
-    if (!missing) return;
+    if (!missing || stuck) return;
     let abandoned = false;
+    const { wanted, known, after } = startingPoint();
     const load = async () => {
       const entries: GuessEntry[] = [];
       const players: GuessPlayer[] = [];
@@ -104,6 +115,10 @@ export function useGuessLog(
         if (page.isDone || last === undefined) break;
         from = last.createdAt;
       }
+      if (entries.every((entry) => known.has(entry._id))) {
+        setLastLoad({ stuckAt: wanted });
+        return;
+      }
       setLog((current) =>
         extendLog(
           // An outdated copy is replaced whole, and shown until then.
@@ -114,9 +129,12 @@ export function useGuessLog(
           players,
         ),
       );
+      // Runs this effect again, for rows that landed during the load.
+      setLastLoad({});
     };
     load().catch((error) => {
       if (abandoned) return;
+      setLastLoad({ stuckAt: wanted });
       reportClientError(error, {
         context: "guesses.load",
         userMessage: "Could not load guesses. Refresh to try again.",
@@ -125,7 +143,7 @@ export function useGuessLog(
     return () => {
       abandoned = true;
     };
-  }, [convex, gameId, revision, missing, latestId, after]);
+  }, [convex, gameId, revision, missing, stuck, lastLoad]);
 
   if (latest === undefined) return undefined;
   if (latest !== null && log.entries.size === 0) return undefined;

@@ -1245,6 +1245,61 @@ describe("GuessList", () => {
     expect(loads).toEqual([1]);
   });
 
+  it("finishes a load that new guesses land during, then fetches the rest", async () => {
+    const answers: (() => void)[] = [];
+    query.mockImplementation((_: unknown, { after }: { after: number }) => {
+      loads.push(after);
+      const entries = log.filter((entry) => entry.createdAt >= after);
+      return new Promise((resolve) => {
+        answers.push(() =>
+          resolve({ entries, players: [alex, blair], isDone: true }),
+        );
+      });
+    });
+    land("one", 100);
+    land("two", 200);
+    const page = render(list());
+    for (const [lemma, distance] of [
+      ["three", 300],
+      ["four", 400],
+    ] as const) {
+      land(lemma, distance);
+      page.rerender(list());
+    }
+    expect(loads).toEqual([0]);
+
+    await act(async () => answers[0]());
+    expect(listed()).toEqual(["one", "two"]);
+    expect(loads).toEqual([0, 2]);
+    await act(async () => answers[1]());
+    expect(listed()).toEqual(["one", "two", "three", "four"]);
+    expect(loads).toEqual([0, 2]);
+  });
+
+  it("tries again on the next guess after a load brings nothing or fails", async () => {
+    query.mockImplementationOnce(async () => ({
+      entries: [],
+      players: [],
+      isDone: true,
+    }));
+    query.mockRejectedValueOnce(new Error("offline"));
+    land("one", 100);
+    land("two", 200);
+    const page = render(list());
+    await act(async () => {});
+    expect(query).toHaveBeenCalledTimes(1);
+    land("three", 300);
+    page.rerender(list());
+    await act(async () => {});
+    expect(query).toHaveBeenCalledTimes(2);
+    land("four", 400);
+    page.rerender(list());
+    await waitFor(() =>
+      expect(listed()).toEqual(["one", "two", "three", "four"]),
+    );
+    expect(query).toHaveBeenCalledTimes(3);
+  });
+
   it("loads rows that carry no count", async () => {
     land("old", 100);
     log[0].count = null;

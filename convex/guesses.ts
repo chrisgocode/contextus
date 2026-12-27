@@ -73,7 +73,6 @@ export const since = query({
 });
 
 const LISTED_GUESSES = 500;
-const LISTED_GUESSES_SCAN = 2000;
 
 // For tabs loaded before `latest` and `since`, and for the end screen of Games
 // that ended before they had totals. It rereads the Game on every Guess, so
@@ -90,13 +89,15 @@ export const listForGame = query({
   }> => {
     const access = await tryMemberByGame(ctx, { gameId });
     if (access === null) return { sorted: [], latest: null, players: {} };
-    const newestFirst = await ctx.db
+    // The closest Guesses can be anywhere in the log, so this reads all of it.
+    const rows: Doc<"gameGuesses">[] = [];
+    for await (const row of ctx.db
       .query("gameGuesses")
-      .withIndex("by_game_created", (q) => q.eq("gameId", gameId))
-      .order("desc")
-      .take(LISTED_GUESSES_SCAN);
-    const latest = newestFirst[0] ?? null;
-    const sorted = newestFirst
+      .withIndex("by_game_created", (q) => q.eq("gameId", gameId))) {
+      rows.push(row);
+    }
+    const latest = rows.at(-1) ?? null;
+    const sorted = rows
       .toSorted((a, b) => a.distance - b.distance)
       .slice(0, LISTED_GUESSES);
     const players = await loadPlayers(ctx, [
