@@ -182,7 +182,7 @@ test("uploaded avatar appears on guesses and requests", async () => {
   }
 });
 
-test("listFinished returns finished games newest first only to members", async () => {
+test("listFinished returns the latest finished game only to members", async () => {
   const t = setupTest();
   const { host, other, roomId } = await createRoomWith(t);
   await t.run(async (ctx) => {
@@ -205,7 +205,7 @@ test("listFinished returns finished games newest first only to members", async (
   const games = await asUser(t, other).query(api.games.listFinished, {
     roomId,
   });
-  expect(games.map((game) => game.contextoGameId)).toEqual([2, 1]);
+  expect(games.map((game) => game.contextoGameId)).toEqual([2]);
 
   const outsider = await seedUser(t);
   await expect(
@@ -213,5 +213,5 @@ test("listFinished returns finished games newest first only to members", async (
   ).resolves.toEqual([]);
   await expect(
     asUser(t, host).query(api.games.listFinished, { roomId }),
-  ).resolves.toHaveLength(2);
+  ).resolves.toHaveLength(1);
 });

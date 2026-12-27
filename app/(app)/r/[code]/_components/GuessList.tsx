@@ -1,48 +1,58 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import { useMemo } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { testIds } from "@/lib/test-ids";
+import { type GuessEntry, type GuessPlayer, useGuessLog } from "./guess-log";
 import { GuessListSkeleton } from "./RoomSkeleton";
 
-type Guess = NonNullable<
-  ReturnType<typeof useQuery<typeof api.guesses.listForGame>>
->["sorted"][number];
-type Player = NonNullable<
-  ReturnType<typeof useQuery<typeof api.guesses.listForGame>>
->["players"][string];
+// Rendering more rows than this slows the page down for no benefit.
+const MAX_LISTED = 500;
 
 export function GuessList({
   gameId,
+  revision,
+  members,
   duplicate,
 }: {
   gameId: Id<"games">;
+  revision: number;
+  members: GuessPlayer[];
   duplicate: string | null;
 }) {
-  // The duplicate isn't a listForGame argument: changing arguments reopens
-  // the subscription and flashes the skeleton while it loads.
-  const data = useQuery(api.guesses.listForGame, { gameId });
-  const inList =
+  const log = useGuessLog(gameId, revision, members);
+  const { sorted, latest } = useMemo(() => {
+    const entries = [...(log?.entries.values() ?? [])];
+    return {
+      latest: entries.reduce<GuessEntry | null>(
+        (newest, g) =>
+          newest === null || g.createdAt >= newest.createdAt ? g : newest,
+        null,
+      ),
+      sorted: entries
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, MAX_LISTED),
+    };
+  }, [log?.entries]);
+  if (log === undefined) return <GuessListSkeleton />;
+  // Members first, so a new name or avatar shows on earlier guesses too.
+  const playerOf = (g: GuessEntry): GuessPlayer =>
+    members.find((member) => member.id === g.userId) ??
+    log.players.get(g.userId) ?? {
+      id: g.userId,
+      name: "Player",
+      image: null,
+      isGuest: false,
+      exists: false,
+    };
+  const repeated =
     duplicate === null
-      ? undefined
-      : data?.sorted.find((g) => g.lemma === duplicate);
-  const outsideList = useQuery(
-    api.guesses.findByLemma,
-    duplicate !== null && data !== undefined && inList === undefined
-      ? { gameId, lemma: duplicate }
-      : "skip",
-  );
-  if (data === undefined) return <GuessListSkeleton />;
-  const { sorted, latest } = data;
-  const repeated = inList ?? outsideList ?? null;
-  const repeatedPlayer = inList
-    ? data.players[inList.userId]
-    : outsideList?.player;
-  // Confirm the duplicate while findByLemma loads; the lemma is all we know.
-  const repeatedLoading =
-    duplicate !== null && inList === undefined && outsideList === undefined;
+      ? null
+      : ([...log.entries.values()].find((g) => g.lemma === duplicate) ?? null);
+  // The duplicate can be confirmed before its row arrives; the lemma is all we
+  // know until then.
+  const repeatedLoading = duplicate !== null && repeated === null;
   if (sorted.length === 0) {
     return (
       <p className="text-muted-foreground text-sm">No guesses yet. Type one!</p>
@@ -53,7 +63,7 @@ export function GuessList({
       {(repeated || repeatedLoading) && (
         <div role="status" aria-label="Already guessed">
           {repeated ? (
-            <Row g={repeated} player={repeatedPlayer!} duplicate />
+            <Row g={repeated} player={playerOf(repeated)} duplicate />
           ) : (
             <div className="rounded-md bg-neutral-900/60 px-3 py-2.5 font-semibold text-white">
               {duplicate}
@@ -69,7 +79,7 @@ export function GuessList({
           <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">
             Earlier guess
           </p>
-          <Row g={repeated} player={repeatedPlayer!} highlight />
+          <Row g={repeated} player={playerOf(repeated)} highlight />
         </div>
       )}
       {latest && (
@@ -77,7 +87,7 @@ export function GuessList({
           <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">
             Latest
           </p>
-          <Row g={latest} player={data.players[latest.userId]} highlight />
+          <Row g={latest} player={playerOf(latest)} highlight />
         </div>
       )}
       <div className="flex flex-col gap-1" data-testid={testIds.guessList}>
@@ -88,7 +98,7 @@ export function GuessList({
           <Row
             key={g._id}
             g={g}
-            player={data.players[g.userId]}
+            player={playerOf(g)}
             inList
             highlight={g._id === latest?._id || g._id === repeated?._id}
           />
@@ -116,8 +126,8 @@ function Row({
   duplicate,
   inList,
 }: {
-  g: Guess;
-  player: Player;
+  g: GuessEntry;
+  player: GuessPlayer;
   highlight?: boolean;
   duplicate?: boolean;
   // Only rows in the list of all guesses carry the row test id, so it is

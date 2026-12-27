@@ -186,6 +186,8 @@ const seeds: Record<
       senderUserId: userId,
       expiresAt: Date.now() + 60_000,
     }),
+  "presenceSessions.userId": (ctx, userId, { roomId }) =>
+    ctx.db.insert("presenceSessions", { userId, place: roomId }),
 };
 
 afterEach(() => {

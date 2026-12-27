@@ -16,7 +16,7 @@ import {
   mergeWin,
 } from "./guestMergeRows";
 import { guestLifecycle } from "./guestLifecycle";
-import { type RoomCtx, depart } from "./roomMembership";
+import { depart } from "./roomMembership";
 
 // What happens to a user's rows when a Guest signs in (merge), a Guest
 // expires (expire), or an E2E account is deleted (purge). Every schema field
@@ -24,7 +24,7 @@ import { type RoomCtx, depart } from "./roomMembership";
 // fails when one is missing. Retention rules are explained in
 // docs/adr/0002-expired-guest-retention.md.
 
-type LifecycleCtx = RoomCtx;
+type LifecycleCtx = Pick<MutationCtx, "db">;
 type UserId = Id<"users">;
 type RowMerge<T extends TableNames> = (
   ctx: LifecycleCtx,
@@ -423,6 +423,18 @@ export const USER_KEYED_TABLES = [
     expire: "delete",
     purge: "delete",
   }),
+  // The tab connects again as the account; the leases left behind lapse.
+  policy({
+    table: "presenceSessions",
+    field: "userId",
+    rows: (ctx, userId) =>
+      ctx.db
+        .query("presenceSessions")
+        .withIndex("by_userId", (q) => q.eq("userId", userId)),
+    merge: "removeWithGuest",
+    expire: "delete",
+    purge: "delete",
+  }),
 ];
 
 // Finalization also bounds auth children (verification codes/refresh tokens).
@@ -478,6 +490,7 @@ export async function expireGuest(
   if (state.kind !== "cleaning") {
     await ctx.db.patch("users", guestUserId, { guestCleanupStarted: true });
   }
+  await endSessions(ctx, guestUserId);
   let remaining = budget;
   for (const p of USER_KEYED_TABLES) {
     remaining -= await p.runExpire(ctx, guestUserId, remaining);
@@ -505,8 +518,22 @@ export async function expireGuest(
   };
 }
 
+// Signs a Guest out for good in the transaction that claims them, so no tab can
+// write rows behind the cleanup. The batches delete the session rows later.
+async function endSessions(ctx: LifecycleCtx, guestUserId: UserId) {
+  const sessions = await ctx.db
+    .query("authSessions")
+    .withIndex("userId", (q) => q.eq("userId", guestUserId))
+    .collect();
+  for (const session of sessions) {
+    if (session.expirationTime > 0) {
+      await ctx.db.patch("authSessions", session._id, { expirationTime: 0 });
+    }
+  }
+}
+
 export async function deleteAccount(
-  ctx: Pick<MutationCtx, "db" | "storage" | "runQuery">,
+  ctx: Pick<MutationCtx, "db" | "storage">,
   userId: UserId,
 ) {
   // ponytail: E2E accounts are deleted every run; batch this if a test can

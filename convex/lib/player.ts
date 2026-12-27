@@ -20,6 +20,8 @@ export async function playerFromUser(
   };
 }
 
+export type Player = Awaited<ReturnType<typeof playerFromUser>>;
+
 export async function loadPlayers(ctx: PlayerCtx, ids: Id<"users">[]) {
   const uniqueIds = [...new Set(ids)];
   const players = await Promise.all(

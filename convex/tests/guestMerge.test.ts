@@ -120,7 +120,7 @@ test("guest merge moves guest room and progress rows to registered user", async 
       .collect();
     const guesses = await ctx.db
       .query("gameGuesses")
-      .withIndex("by_game_distance", (q) => q.eq("gameId", gameId))
+      .withIndex("by_game_created", (q) => q.eq("gameId", gameId))
       .collect();
     const history = await ctx.db
       .query("userGameHistory")
@@ -326,7 +326,7 @@ test("guest merge unlocks achievements crossed by combined progress", async () =
 test("guest merge refreshes counter progress metadata from the achievement definition", async () => {
   const t = setupTest();
   const guest = await seedUser(t, { isAnonymous: true });
-  const target = await seedUser(t);
+  const target = await seedUser(t, { username: "target" });
   await t.run(async (ctx) => {
     await ctx.db.insert("userAchievementStats", {
       userId: guest,
@@ -347,21 +347,23 @@ test("guest merge refreshes counter progress metadata from the achievement defin
 
   await mergeGuest(t, guest, target);
 
-  const progress = await t.run(async (ctx) =>
-    ctx.db
-      .query("userAchievementProgress")
-      .withIndex("by_user_achievement", (q) =>
-        q.eq("userId", target).eq("achievementId", "the_mellow_yellow"),
-      )
-      .unique(),
+  const profile = await asUser(t, target).query(
+    api.achievements.listForProfile,
+    { username: "target" },
   );
-  expect(progress).toMatchObject({ current: 10, target: 100, hidden: false });
+  const progress = profile?.achievements.find(
+    (item) => item.achievementId === "the_mellow_yellow",
+  );
+  expect(progress).toMatchObject({
+    hidden: false,
+    progress: { current: 10, target: 100 },
+  });
 });
 
 test("guest merge keeps refreshed counter progress within the refreshed target", async () => {
   const t = setupTest();
   const guest = await seedUser(t, { isAnonymous: true });
-  const target = await seedUser(t);
+  const target = await seedUser(t, { username: "target" });
   await t.run(async (ctx) => {
     await ctx.db.insert("userAchievementStats", {
       userId: guest,
@@ -382,15 +384,14 @@ test("guest merge keeps refreshed counter progress within the refreshed target",
 
   await mergeGuest(t, guest, target);
 
-  const progress = await t.run(async (ctx) =>
-    ctx.db
-      .query("userAchievementProgress")
-      .withIndex("by_user_achievement", (q) =>
-        q.eq("userId", target).eq("achievementId", "the_mellow_yellow"),
-      )
-      .unique(),
+  const profile = await asUser(t, target).query(
+    api.achievements.listForProfile,
+    { username: "target" },
   );
-  expect(progress).toMatchObject({ current: 100, target: 100 });
+  const progress = profile?.achievements.find(
+    (item) => item.achievementId === "the_mellow_yellow",
+  );
+  expect(progress).toMatchObject({ progress: { current: 100, target: 100 } });
 });
 
 test("guest merge leaves counter progress untouched when nothing changes", async () => {
@@ -1088,7 +1089,7 @@ test("guest merge picks up rows a stale guest tab wrote after their phase", asyn
     guesses: (
       await ctx.db
         .query("gameGuesses")
-        .withIndex("by_game_distance", (q) => q.eq("gameId", gameId))
+        .withIndex("by_game_created", (q) => q.eq("gameId", gameId))
         .collect()
     ).map((row) => row.userId),
     guest: await ctx.db.get("users", guest),

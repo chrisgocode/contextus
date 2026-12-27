@@ -146,8 +146,8 @@ test("approved hint and give-up requests record the committed outcomes", async (
     "guess_recorded",
     "hint_given",
     "request_approved",
-    "request_approved",
     "game_given_up",
+    "request_approved",
   ]);
   expect(capture.mock.calls[0][1]).toMatchObject({
     properties: { lemma: "orange", duplicate: false, source: "hint" },
@@ -156,7 +156,7 @@ test("approved hint and give-up requests record the committed outcomes", async (
     distinctId: host,
     properties: { game_id: gameId, source: "request" },
   });
-  expect(capture.mock.calls[4][1]).toMatchObject({
+  expect(capture.mock.calls[3][1]).toMatchObject({
     properties: {
       game_id: gameId,
       guess_count: 0,
@@ -167,7 +167,7 @@ test("approved hint and give-up requests record the committed outcomes", async (
   });
 });
 
-test("a Game outcome counts Guesses beyond one page", async () => {
+test("a Game outcome counts Guesses from before totals existed", async () => {
   vi.useFakeTimers();
   const t = setupTest();
   const { host, gameId } = await startedGame(t);

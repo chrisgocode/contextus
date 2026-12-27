@@ -3,8 +3,8 @@ import { internal } from "./_generated/api";
 import {
   env,
   internalMutation,
-  internalQuery,
   type ActionCtx,
+  type QueryCtx,
 } from "./_generated/server";
 import type { EventProperties } from "./analytics";
 import { contextoOracle } from "./contexto";
@@ -51,9 +51,17 @@ export type WordOracle = {
 };
 
 // The word oracle for one Contexto puzzle, with distances served from the
-// wordDistances and unknownWords caches when possible. Cache provenance stays
+// wordDistances and unknownWords caches when the caller found them there. Cache provenance stays
 // internal; app-facing turn results keep their existing shape.
 export type ContextoRequest = EventProperties<"contexto_request">;
+
+type DistanceLookup = {
+  // What `findCachedDistance` found, and how long that took.
+  cached: DistanceResult | null;
+  lookupMs: number;
+  // Runs before a word is sent to Contexto, and may throw to prevent it.
+  beforeRequest: () => Promise<void>;
+};
 
 export function puzzleWordOracle(
   ctx: ActionCtx,
@@ -92,31 +100,35 @@ export function puzzleWordOracle(
   // and real Contexto scores never mix on a shared deployment.
   if (env.E2E_TEST === "1") {
     return {
-      distance: async (word: string): Promise<DistanceOutcome> =>
-        distanceOutcome(
+      distance: async (
+        word: string,
+        { beforeRequest }: DistanceLookup,
+      ): Promise<DistanceOutcome> => {
+        await beforeRequest();
+        return distanceOutcome(
           await e2eWordOracle.distance(contextoGameId, word),
           "bypass",
-        ),
+        );
+      },
       tip: (distance: number) => e2eWordOracle.tip(contextoGameId, distance),
       answer: () => e2eWordOracle.answer(contextoGameId),
     };
   }
   return {
-    async distance(word: string): Promise<DistanceOutcome> {
-      const startedAt = Date.now();
-      const cached: DistanceResult | null = await ctx.runQuery(
-        internal.wordOracle._cachedDistance,
-        { contextoGameId, word },
-      );
+    async distance(
+      word: string,
+      { cached, lookupMs, beforeRequest }: DistanceLookup,
+    ): Promise<DistanceOutcome> {
       if (cached !== null) {
         onRequest({
           endpoint: "distance",
-          duration_ms: Math.max(0, Date.now() - startedAt),
+          duration_ms: lookupMs,
           outcome: cached.ok ? "ok" : "unknown_word",
           cache: "hit",
         });
         return distanceOutcome(cached, "hit");
       }
+      await beforeRequest();
       let result: DistanceResult;
       try {
         result = await timed(
@@ -163,35 +175,33 @@ export function puzzleWordOracle(
   };
 }
 
-export const _cachedDistance = internalQuery({
-  args: { contextoGameId: v.number(), word: v.string() },
-  handler: async (
-    ctx,
-    { contextoGameId, word },
-  ): Promise<DistanceResult | null> => {
-    const row = await ctx.db
-      .query("wordDistances")
-      .withIndex("by_game_lemma", (q) =>
-        q.eq("contextoGameId", contextoGameId).eq("lemma", word),
-      )
-      .unique();
-    if (row !== null) {
-      return {
-        ok: true,
-        lemma: row.canonicalLemma ?? row.lemma,
-        distance: row.distance,
-      };
-    }
-    const unknown = await ctx.db
-      .query("unknownWords")
-      .withIndex("by_contextoGameId_and_word", (q) =>
-        q.eq("contextoGameId", contextoGameId).eq("word", word),
-      )
-      .unique();
-    if (unknown === null) return null;
-    return { ok: false, error: unknown.error };
-  },
-});
+export async function findCachedDistance(
+  ctx: Pick<QueryCtx, "db">,
+  contextoGameId: number,
+  word: string,
+): Promise<DistanceResult | null> {
+  const row = await ctx.db
+    .query("wordDistances")
+    .withIndex("by_game_lemma", (q) =>
+      q.eq("contextoGameId", contextoGameId).eq("lemma", word),
+    )
+    .unique();
+  if (row !== null) {
+    return {
+      ok: true,
+      lemma: row.canonicalLemma ?? row.lemma,
+      distance: row.distance,
+    };
+  }
+  const unknown = await ctx.db
+    .query("unknownWords")
+    .withIndex("by_contextoGameId_and_word", (q) =>
+      q.eq("contextoGameId", contextoGameId).eq("word", word),
+    )
+    .unique();
+  if (unknown === null) return null;
+  return { ok: false, error: unknown.error };
+}
 
 // Unknown words cost one Contexto request to learn again, so a week is plenty.
 const UNKNOWN_WORD_TTL_MS = 7 * 24 * 60 * 60 * 1000;

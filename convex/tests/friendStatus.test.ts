@@ -2,7 +2,13 @@ import { afterEach, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import { posthog } from "../posthog";
 import type { Id } from "../_generated/dataModel";
-import { asUser, seedUser, setupTest } from "../testHelpers.test";
+import {
+  asUser,
+  closeTab,
+  openTab,
+  seedUser,
+  setupTest,
+} from "../testHelpers.test";
 
 type Test = ReturnType<typeof setupTest>;
 
@@ -26,34 +32,13 @@ async function statusOf(t: Test, viewer: Id<"users">, friend: Id<"users">) {
   return overview?.friends.find((f) => f.id === friend)?.status;
 }
 
-function appHeartbeat(t: Test, userId: Id<"users">, sessionId = "app-tab") {
-  return asUser(t, userId).mutation(api.presence.appHeartbeat, {
-    sessionId,
-    interval: 10_000,
-  });
-}
-
-function roomHeartbeat(
-  t: Test,
-  userId: Id<"users">,
-  roomId: Id<"rooms">,
-  sessionId = `room-${roomId}`,
-) {
-  return asUser(t, userId).mutation(api.presence.heartbeat, {
-    roomId,
-    userId,
-    sessionId,
-    interval: 10_000,
-  });
-}
-
 test("a Friend with Contextus open shows as Online", async () => {
   const t = setupTest();
   const alice = await seedUser(t);
   const bob = await seedUser(t);
   await befriend(t, alice, bob);
 
-  await appHeartbeat(t, bob);
+  await openTab(t, bob);
 
   expect(await statusOf(t, alice, bob)).toEqual({ kind: "online" });
 });
@@ -72,11 +57,9 @@ test("a Friend who closes their last tab goes Offline", async () => {
   const alice = await seedUser(t);
   const bob = await seedUser(t);
   await befriend(t, alice, bob);
-  const beat = await appHeartbeat(t, bob);
+  const beat = await openTab(t, bob);
 
-  await t.mutation(api.presence.disconnect, {
-    sessionToken: beat!.sessionToken,
-  });
+  await closeTab(t, beat);
 
   expect(await statusOf(t, alice, bob)).toEqual({ kind: "offline" });
 });
@@ -87,9 +70,9 @@ test("a Friend present in an active Room shows as In a Room with its code", asyn
   const bob = await seedUser(t);
   await befriend(t, alice, bob);
   const { roomId, code } = await asUser(t, bob).mutation(api.rooms.create, {});
-  await appHeartbeat(t, bob);
+  await openTab(t, bob);
 
-  await roomHeartbeat(t, bob, roomId);
+  await openTab(t, bob, roomId);
 
   expect(await statusOf(t, alice, bob)).toEqual({ kind: "inRoom", code });
 });
@@ -105,8 +88,8 @@ test("a Friend present in several Rooms is In the one with the most recent activ
   const first = await asUser(t, bob).mutation(api.rooms.create, {});
   vi.setSystemTime(start + 1_000);
   const second = await asUser(t, bob).mutation(api.rooms.create, {});
-  await roomHeartbeat(t, bob, first.roomId);
-  await roomHeartbeat(t, bob, second.roomId);
+  await openTab(t, bob, first.roomId);
+  await openTab(t, bob, second.roomId);
   expect(await statusOf(t, alice, bob)).toEqual({
     kind: "inRoom",
     code: second.code,
@@ -127,8 +110,8 @@ test("a Friend whose Room has ended is not In it", async () => {
   const bob = await seedUser(t);
   await befriend(t, alice, bob);
   const { roomId } = await asUser(t, bob).mutation(api.rooms.create, {});
-  await appHeartbeat(t, bob);
-  await roomHeartbeat(t, bob, roomId);
+  await openTab(t, bob);
+  await openTab(t, bob, roomId);
 
   await asUser(t, bob).mutation(api.rooms.leave, { roomId });
 
@@ -141,12 +124,10 @@ test("a Friend who leaves a Room's page is no longer In it", async () => {
   const bob = await seedUser(t);
   await befriend(t, alice, bob);
   const { roomId } = await asUser(t, bob).mutation(api.rooms.create, {});
-  await appHeartbeat(t, bob);
-  const beat = await roomHeartbeat(t, bob, roomId);
+  await openTab(t, bob);
+  const beat = await openTab(t, bob, roomId);
 
-  await t.mutation(api.presence.disconnect, {
-    sessionToken: beat!.sessionToken,
-  });
+  await closeTab(t, beat);
 
   expect(await statusOf(t, alice, bob)).toEqual({ kind: "online" });
 });
@@ -157,8 +138,8 @@ test("a Friend who turns on Appear offline shows as Offline, even In a Room", as
   const bob = await seedUser(t);
   await befriend(t, alice, bob);
   const { roomId } = await asUser(t, bob).mutation(api.rooms.create, {});
-  await appHeartbeat(t, bob);
-  await roomHeartbeat(t, bob, roomId);
+  await openTab(t, bob);
+  await openTab(t, bob, roomId);
 
   await asUser(t, bob).mutation(api.users.setAppearOffline, {
     appearOffline: true,
@@ -187,11 +168,11 @@ test("Guests cannot turn on Appear offline", async () => {
   ).rejects.toThrow();
 });
 
-test("Guests send no app heartbeat", async () => {
+test("Guests have no app-wide presence", async () => {
   const t = setupTest();
   const guest = await seedUser(t, { isAnonymous: true });
 
-  expect(await appHeartbeat(t, guest)).toBeNull();
+  expect(await asUser(t, guest).mutation(api.presence.connect, {})).toBeNull();
 });
 
 test("Friends who are Online or In a Room sort above Offline Friends", async () => {
@@ -203,9 +184,9 @@ test("Friends who are Online or In a Room sort above Offline Friends", async () 
   await befriend(t, alice, anna);
   await befriend(t, alice, zoe);
   await befriend(t, alice, yves);
-  await appHeartbeat(t, zoe);
+  await openTab(t, zoe);
   const { roomId } = await asUser(t, yves).mutation(api.rooms.create, {});
-  await roomHeartbeat(t, yves, roomId);
+  await openTab(t, yves, roomId);
 
   const overview = await asUser(t, alice).query(api.friends.overview, {});
 
@@ -244,15 +225,11 @@ test("a Friend stays Online until their last tab disconnects", async () => {
   const alice = await seedUser(t);
   const bob = await seedUser(t);
   await befriend(t, alice, bob);
-  const first = await appHeartbeat(t, bob, "first-tab");
-  const second = await appHeartbeat(t, bob, "second-tab");
-  await t.mutation(api.presence.disconnect, {
-    sessionToken: first!.sessionToken,
-  });
+  const first = await openTab(t, bob);
+  const second = await openTab(t, bob);
+  await closeTab(t, first);
   expect(await statusOf(t, alice, bob)).toEqual({ kind: "online" });
-  await t.mutation(api.presence.disconnect, {
-    sessionToken: second!.sessionToken,
-  });
+  await closeTab(t, second);
   expect(await statusOf(t, alice, bob)).toEqual({ kind: "offline" });
 });
 
@@ -263,12 +240,12 @@ test("stale Room presence cannot expose a Room after the Friend leaves its membe
   await befriend(t, alice, bob);
   const { roomId, code } = await asUser(t, bob).mutation(api.rooms.create, {});
   await asUser(t, alice).mutation(api.rooms.join, { code });
-  await roomHeartbeat(t, bob, roomId);
+  await openTab(t, bob, roomId);
   expect(await statusOf(t, alice, bob)).toEqual({ kind: "inRoom", code });
   // The Room remains active with Alice, but Bob is no longer a live member.
   await asUser(t, bob).mutation(api.rooms.leave, { roomId });
   expect(await statusOf(t, alice, bob)).toEqual({ kind: "offline" });
-  await appHeartbeat(t, bob);
+  await openTab(t, bob);
   expect(await statusOf(t, alice, bob)).toEqual({ kind: "online" });
   await asUser(t, bob).mutation(api.rooms.join, { code });
   expect(await statusOf(t, alice, bob)).toEqual({ kind: "inRoom", code });

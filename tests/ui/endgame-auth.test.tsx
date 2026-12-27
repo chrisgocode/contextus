@@ -76,6 +76,7 @@ describe("EndGameBanner", () => {
       <EndGameBanner
         answerLemma="apple"
         gameId={"game" as never}
+        totals={undefined}
         status="won"
       />,
     );
@@ -89,6 +90,33 @@ describe("EndGameBanner", () => {
       ),
     ).toBeVisible();
     expect(screen.getByText("apple")).toBeVisible();
+  });
+
+  it("reads the Game's own totals instead of its guesses when it has them", () => {
+    render(
+      <EndGameBanner
+        answerLemma="apple"
+        gameId={"game" as never}
+        totals={{ count: 60, real: 57, best: 0, green: 20, yellow: 15 }}
+        status="won"
+      />,
+    );
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === "P" &&
+          element.textContent === "You got it in 57 guesses and 3 hints.",
+      ),
+    ).toBeVisible();
+    for (const count of ["20", "15", "25"])
+      expect(screen.getByText(count, { exact: true })).toBeVisible();
+    expect(
+      mocks.useQuery.mock.calls.filter(
+        ([reference, args]) =>
+          getFunctionName(reference) === "guesses:listForGame" &&
+          args !== "skip",
+      ),
+    ).toEqual([]);
   });
 
   it("dismisses the guest prompt before navigating to account creation", async () => {
@@ -105,6 +133,7 @@ describe("EndGameBanner", () => {
       <EndGameBanner
         answerLemma="apple"
         gameId={"game" as never}
+        totals={undefined}
         status="won"
       />,
     );
@@ -125,6 +154,7 @@ describe("EndGameBanner", () => {
       <EndGameBanner
         answerLemma="apple"
         gameId={"game" as never}
+        totals={undefined}
         status="won"
       />,
     );
@@ -159,6 +189,7 @@ describe("EndGameBanner", () => {
       <EndGameBanner
         answerLemma="apple"
         gameId={"game" as never}
+        totals={undefined}
         status="won"
       />
     );
@@ -175,6 +206,7 @@ describe("EndGameBanner", () => {
       <EndGameBanner
         answerLemma="pear"
         gameId={"game" as never}
+        totals={undefined}
         status="won"
       />,
     );
@@ -203,6 +235,7 @@ describe("EndGameBanner", () => {
       <EndGameBanner
         answerLemma="apple"
         gameId={"game" as never}
+        totals={undefined}
         status="won"
       />,
     );
