@@ -128,9 +128,10 @@ function HomeIntro() {
     <section className="flex flex-col gap-3">
       <h2 className="text-xl font-semibold">Play Contexto with friends</h2>
       <p className="max-w-xl text-muted-foreground">
-        Play Contexto with friends in real time. Create a room, share its code,
-        and work together to find the hidden word. Everyone sees the same
-        guesses and how close each word is to the answer.
+        Contextus is a free, fan-made multiplayer version of Contexto. Create a
+        room, share its code, and work together in real time to find the hidden
+        word. Everyone sees the same guesses and how close each word is to the
+        answer.
       </p>
       <p className="text-sm text-muted-foreground">
         Free to play in your browser. No account needed to start. New to the
@@ -140,9 +141,26 @@ function HomeIntro() {
         </Link>
         .
       </p>
-      <Link className="text-sm underline underline-offset-4" href="/privacy">
-        Privacy notice
-      </Link>
+      <nav
+        aria-label="Guides"
+        className="flex flex-wrap gap-x-5 gap-y-2 text-sm"
+      >
+        <Link
+          className="underline underline-offset-4"
+          href="/word-games-with-friends"
+        >
+          Word games with friends
+        </Link>
+        <Link
+          className="underline underline-offset-4"
+          href="/games-like-contexto"
+        >
+          Games like Contexto
+        </Link>
+        <Link className="underline underline-offset-4" href="/privacy">
+          Privacy notice
+        </Link>
+      </nav>
     </section>
   );
 }

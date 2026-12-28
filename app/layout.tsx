@@ -15,7 +15,7 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: "Play Contexto with Friends | Contextus",
+  title: "Play Contexto with Friends: Free Multiplayer | Contextus",
   description:
     "Play Contexto together in real time. Create a free room, share the code with friends, and solve the same word puzzle as a team. No account needed to start.",
   openGraph: {
@@ -25,6 +25,7 @@ export const metadata: Metadata = {
     siteName: "Contextus",
     type: "website",
   },
+  twitter: { card: "summary_large_image" },
 };
 
 export default function RootLayout({
