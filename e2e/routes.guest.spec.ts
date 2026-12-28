@@ -67,13 +67,18 @@ test("gives every page in the sitemap a canonical URL and a preview image", asyn
     const html = await (await request.get(new URL(url).pathname)).text();
     const canonical = html.match(/<link rel="canonical" href="(.*?)"/)?.[1];
     expect(canonical && new URL(canonical).href).toBe(url);
-    expect(html).toMatch(/<meta property="og:image" content="https:/);
     expect(html).not.toMatch(/<meta name="robots" content="noindex/);
-  }
 
-  const image = await request.get("/opengraph-image");
-  expect(image.status()).toBe(200);
-  expect(image.headers()["content-type"]).toBe("image/png");
+    // Absolute and on the production host, so fetch its path from this server.
+    const imageUrl = html.match(
+      /<meta property="og:image" content="(https:.*?)"/,
+    )?.[1];
+    expect(imageUrl).toBeDefined();
+    const { pathname, search } = new URL(imageUrl!);
+    const image = await request.get(pathname + search);
+    expect(image.status()).toBe(200);
+    expect(image.headers()["content-type"]).toBe("image/png");
+  }
 });
 
 test("shows the not-found page for an unknown route", async ({ page }) => {
