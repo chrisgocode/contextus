@@ -36,6 +36,49 @@ test("renders the static content pages", async ({ page }) => {
       name: "How to play Contexto with friends",
     }),
   ).toBeVisible();
+
+  await page.goto("/word-games-with-friends");
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: "Multiplayer word games to play with friends online",
+    }),
+  ).toBeVisible();
+
+  await page.goto("/games-like-contexto");
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: "Games like Contexto: 5 word games about meaning",
+    }),
+  ).toBeVisible();
+});
+
+test("gives every page in the sitemap a canonical URL and a preview image", async ({
+  request,
+}) => {
+  const sitemap = await (await request.get("/sitemap.xml")).text();
+  const urls = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(
+    ([, url]) => url,
+  );
+  expect(urls.length).toBeGreaterThan(1);
+
+  for (const url of urls) {
+    const html = await (await request.get(new URL(url).pathname)).text();
+    const canonical = html.match(/<link rel="canonical" href="(.*?)"/)?.[1];
+    expect(canonical && new URL(canonical).href).toBe(url);
+    expect(html).not.toMatch(/<meta name="robots" content="noindex/);
+
+    // Absolute and on the production host, so fetch its path from this server.
+    const imageUrl = html.match(
+      /<meta property="og:image" content="(https:.*?)"/,
+    )?.[1];
+    expect(imageUrl).toBeDefined();
+    const { pathname, search } = new URL(imageUrl!);
+    const image = await request.get(pathname + search);
+    expect(image.status()).toBe(200);
+    expect(image.headers()["content-type"]).toBe("image/png");
+  }
 });
 
 test("shows the not-found page for an unknown route", async ({ page }) => {
