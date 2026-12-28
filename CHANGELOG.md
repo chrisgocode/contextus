@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.5](https://github.com/chrisgocode/contextus/compare/v0.4.4...v0.4.5) (2026-12-28)
+
+
+### chore
+
+* release 0.4.5 ([#321](https://github.com/chrisgocode/contextus/issues/321)) ([e9504f1](https://github.com/chrisgocode/contextus/commit/e9504f1fd285c6bd33c025d2aa9c2c77f2bf435e))
+
+
+### Features
+
+* **seo:** add search guides, link previews and structured data ([#319](https://github.com/chrisgocode/contextus/issues/319)) ([a04e710](https://github.com/chrisgocode/contextus/commit/a04e710d2f33890a3e069fa38538cc677662b7ad))
+
 ## [0.4.4](https://github.com/chrisgocode/contextus/compare/v0.4.3...v0.4.4) (2026-12-27)
 
 
