@@ -40,7 +40,7 @@ export function MemberFriendAction({
           title="Add friend"
           disabled={busy}
           onClick={() =>
-            run("add", () => sendRequest({ userId, via: "room" }), {
+            run(() => sendRequest({ userId, via: "room" }), {
               context: "friends.sendRequest",
               fallback: "Could not send a friend request. Try again.",
             })
@@ -63,7 +63,7 @@ export function MemberFriendAction({
           title="Accept friend request"
           disabled={busy}
           onClick={() =>
-            run("answer", () => answerRequest({ userId, answer: "accept" }), {
+            run(() => answerRequest({ userId, answer: "accept" }), {
               context: "friends.answerRequest",
               fallback: "Could not accept this friend request. Try again.",
             })

@@ -1,20 +1,14 @@
 "use client";
 
-import {
-  useEffect,
-  useEffectEvent,
-  useState,
-  useSyncExternalStore,
-} from "react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { useEffect, useEffectEvent, useState } from "react";
+import { useMediaQuery } from "@/app/_components/use-media-query";
 import { barColor, barWidthPct } from "./GuessList";
 import type { RequestKind } from "./PendingRequests";
+import { HintTag, type Player, PlayerAvatar } from "./PlayerAvatar";
 
 // The scramble a requested hint shows while it waits, and the reveal that
 // settles it into the word. Shared by the requester's and the Host's rows so
 // both see the same animation.
-
-export type Player = { name: string; image?: string | null };
 
 const LETTERS = "abcdefghijklmnopqrstuvwxyz";
 // The real word's length isn't known until the Host approves.
@@ -100,7 +94,7 @@ export function WaitingRow({
   label,
 }: {
   type: RequestKind;
-  request: { createdAt: number; expiresAt?: number };
+  request: { expiresAt?: number };
   player: Player;
   label: string;
 }) {
@@ -179,42 +173,11 @@ function scrambleLetter(tick: number, i: number) {
   return LETTERS[(tick * (i * 7 + 3) + i * 11) % LETTERS.length];
 }
 
-export function HintTag() {
-  return (
-    <span className="rounded bg-black/30 px-1.5 py-0.5 text-xs">hint</span>
-  );
-}
-
-export function PlayerAvatar({
-  player,
-  className = "h-5 w-5",
-}: {
-  player: Player;
-  className?: string;
-}) {
-  return (
-    <Avatar className={`${className} ring-1 ring-black/30`}>
-      {player.image && <AvatarImage src={player.image} alt={player.name} />}
-      <AvatarFallback className="text-[10px]">
-        {player.name.slice(0, 1).toUpperCase()}
-      </AvatarFallback>
-    </Avatar>
-  );
-}
-
-// Time until the request expires; requests made before they expired show
-// time waited instead. Its clock starts when it mounts, which is when the
-// request appears, so it never counts from a stale time.
-export function TimeLeft({
-  request,
-}: {
-  request: { createdAt: number; expiresAt?: number };
-}) {
+// Time until the request expires. Its clock starts when it mounts, which is
+// when the request appears, so it never counts from a stale time.
+export function TimeLeft({ request }: { request: { expiresAt?: number } }) {
   const now = useNow();
-  const ms =
-    request.expiresAt === undefined
-      ? now - request.createdAt
-      : request.expiresAt - now;
+  const ms = (request.expiresAt ?? now) - now;
   const seconds = Math.max(0, Math.ceil(ms / 1000));
   return (
     <span className="text-xs tabular-nums text-white/60" aria-hidden>
@@ -243,19 +206,6 @@ function useTick(ms: number, active: boolean) {
   return tick;
 }
 
-const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
-
 function usePrefersReducedMotion() {
-  return useSyncExternalStore(
-    (onChange) => {
-      if (typeof window.matchMedia !== "function") return () => {};
-      const query = window.matchMedia(REDUCED_MOTION);
-      query.addEventListener("change", onChange);
-      return () => query.removeEventListener("change", onChange);
-    },
-    () =>
-      typeof window.matchMedia === "function" &&
-      window.matchMedia(REDUCED_MOTION).matches,
-    () => false,
-  );
+  return useMediaQuery("(prefers-reduced-motion: reduce)");
 }

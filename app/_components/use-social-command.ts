@@ -6,17 +6,6 @@ import { api } from "@/convex/_generated/api";
 import { reportClientError, type Reported } from "@/lib/report-error";
 import type { ErrorContext } from "@/lib/client-errors";
 
-type CommandAction =
-  | "add"
-  | "answer"
-  | "cancel"
-  | "unfriend"
-  | "invite"
-  | "answerInvite"
-  | "presence";
-
-type Command = { kind: "idle" } | { kind: "running"; action: CommandAction };
-
 // One local busy scope. A new viewer/destination or unmount revokes the
 // completion's authority to update controls, report errors, or navigate.
 export function useSocialCommand(destination?: string) {
@@ -27,12 +16,10 @@ export function useSocialCommand(destination?: string) {
   );
   const active = useRef<object | null>(null);
   const pending = useRef<object | null>(null);
-  const [state, setState] = useState<{ scope: object; command: Command }>({
+  const [state, setState] = useState<{ scope: object; busy: boolean }>({
     scope,
-    command: { kind: "idle" },
+    busy: false,
   });
-  const command: Command =
-    state.scope === scope ? state.command : { kind: "idle" };
 
   useLayoutEffect(() => {
     active.current = scope;
@@ -44,14 +31,13 @@ export function useSocialCommand(destination?: string) {
 
   const run = useCallback(
     async <T>(
-      action: CommandAction,
       fn: () => Promise<T>,
       opts: { context: ErrorContext; fallback: string; showToast?: boolean },
     ): Promise<Reported<T> | undefined> => {
       if (active.current !== scope || pending.current !== null) return;
       const attempt = {};
       pending.current = attempt;
-      setState({ scope, command: { kind: "running", action } });
+      setState({ scope, busy: true });
       const current = () =>
         active.current === scope && pending.current === attempt;
       try {
@@ -70,11 +56,11 @@ export function useSocialCommand(destination?: string) {
       } finally {
         if (current()) {
           pending.current = null;
-          setState({ scope, command: { kind: "idle" } });
+          setState({ scope, busy: false });
         }
       }
     },
     [scope],
   );
-  return { command, busy: command.kind === "running", run };
+  return { busy: state.scope === scope && state.busy, run };
 }

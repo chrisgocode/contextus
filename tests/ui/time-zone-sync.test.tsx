@@ -60,8 +60,8 @@ describe("TimeZoneSync", () => {
       const view = render(<TimeZoneSync />);
       if (event === "unmount") view.unmount();
       else {
-        // The cached user can outlive authentication while the query is skipped.
         convex.useConvexAuth.mockReturnValue({ isAuthenticated: false });
+        convex.useQuery.mockReturnValue(undefined);
         view.rerender(<TimeZoneSync />);
       }
       await act(async () => reject(new Error("late failure")));

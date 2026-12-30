@@ -1,10 +1,10 @@
 "use client";
 
 import { useMemo } from "react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import type { Id } from "@/convex/_generated/dataModel";
 import { testIds } from "@/lib/test-ids";
 import { type GuessEntry, type GuessPlayer, useGuessLog } from "./guess-log";
+import { HintTag, PlayerAvatar } from "./PlayerAvatar";
 import { GuessListSkeleton } from "./RoomSkeleton";
 
 // Rendering more rows than this slows the page down for no benefit.
@@ -159,21 +159,8 @@ function Row({
             <span className="ml-2 text-sm font-normal">(already guessed)</span>
           )}
         </span>
-        {!duplicate && g.source === "hint" && (
-          <span className="rounded bg-black/30 px-1.5 py-0.5 text-xs">
-            hint
-          </span>
-        )}
-        {!duplicate && (
-          <Avatar className="h-5 w-5 ring-1 ring-black/30">
-            {player.image && (
-              <AvatarImage src={player.image} alt={player.name} />
-            )}
-            <AvatarFallback className="text-[10px]">
-              {player.name.slice(0, 1).toUpperCase()}
-            </AvatarFallback>
-          </Avatar>
-        )}
+        {!duplicate && g.source === "hint" && <HintTag />}
+        {!duplicate && <PlayerAvatar player={player} />}
         <span className="font-mono text-sm tabular-nums opacity-90 min-w-[3ch] text-right">
           {rank}
         </span>

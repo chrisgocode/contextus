@@ -1,33 +1,24 @@
 "use client";
 
+import type { FunctionReturnType } from "convex/server";
 import Image from "next/image";
 import { useState } from "react";
 import {
   type AchievementCategory,
   achievementGroups,
   achievements,
+  trophyImage,
 } from "@/app/_components/achievement-metadata";
 import { Button } from "@/components/ui/button";
+import type { api } from "@/convex/_generated/api";
 import { AchievementCard } from "./AchievementCard";
-
-export type ProfileAchievementState = {
-  isCurrentUser: boolean;
-  unlockedCount: number;
-  achievements: Array<{
-    achievementId: string;
-    hidden: boolean;
-    masked: boolean;
-    unlocked: boolean;
-    unlockedAt: number | null;
-    progress: { current: number; target: number } | null;
-    target: number;
-  }>;
-};
 
 export function Achievements({
   achievementState,
 }: {
-  achievementState: ProfileAchievementState;
+  achievementState: NonNullable<
+    FunctionReturnType<typeof api.achievements.listForProfile>
+  >;
 }) {
   const [activeCategory, setActiveCategory] =
     useState<AchievementCategory>("bronze");
@@ -52,9 +43,6 @@ export function Achievements({
         .length,
     ]),
   );
-  const activeUnlockedCount = activeAchievements.filter(
-    (achievement) => achievementById.get(achievement.id)?.unlocked,
-  ).length;
 
   return (
     <section className=" py-4">
@@ -121,7 +109,8 @@ export function Achievements({
               <h3 className="font-medium text-sm">{activeGroup.label}</h3>
             </div>
             <span className="text-muted-foreground text-xs">
-              {activeUnlockedCount} / {activeAchievements.length}
+              {unlockedByCategory.get(activeGroup.category)} /{" "}
+              {activeAchievements.length}
             </span>
           </div>
 
@@ -130,12 +119,6 @@ export function Achievements({
               const state = achievementById.get(achievement.id);
               const isUnlocked = state?.unlocked ?? false;
               const isMasked = state?.masked ?? false;
-              const image =
-                activeGroup.category === "hidden" &&
-                isUnlocked &&
-                activeGroup.unlockedImage
-                  ? activeGroup.unlockedImage
-                  : activeGroup.image;
               const progressValue = isUnlocked
                 ? 100
                 : state?.progress
@@ -153,7 +136,7 @@ export function Achievements({
                   achievement={achievement}
                   badgeClassName={activeGroup.badgeClassName}
                   categoryLabel={activeGroup.label}
-                  image={image}
+                  image={trophyImage(activeGroup, isUnlocked)}
                   isMasked={isMasked}
                   isUnlocked={isUnlocked}
                   progressValue={progressValue}

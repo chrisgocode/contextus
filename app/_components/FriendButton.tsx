@@ -21,7 +21,7 @@ export function FriendButton({ userId }: { userId: Id<"users"> }) {
           className="w-full"
           disabled={busy}
           onClick={() =>
-            run("add", () => sendRequest({ userId, via: "profile" }), {
+            run(() => sendRequest({ userId, via: "profile" }), {
               context: "friends.sendRequest",
               fallback: "Could not send a friend request. Try again.",
             })
@@ -36,7 +36,7 @@ export function FriendButton({ userId }: { userId: Id<"users"> }) {
           className="w-full"
           disabled={busy}
           onClick={() =>
-            run("answer", () => answerRequest({ userId, answer: "accept" }), {
+            run(() => answerRequest({ userId, answer: "accept" }), {
               context: "friends.answerRequest",
               fallback: "Could not accept this friend request. Try again.",
             })
