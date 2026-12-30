@@ -17,7 +17,21 @@ const vercelEnv = process.env.VERCEL_ENV;
 const deployedEnvironment =
   vercelEnv === "production" || vercelEnv === "preview" ? vercelEnv : "";
 
+// Uploaded profile pictures live in Convex's file storage. The image route may
+// only resize files from there. A local backend has a private address, which
+// Next refuses to fetch from unless told otherwise.
+const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
+const images: NextConfig["images"] = convexUrl
+  ? {
+      remotePatterns: [new URL("/api/storage/**", convexUrl)],
+      dangerouslyAllowLocalIP: /^(127\.0\.0\.1|localhost)$/.test(
+        new URL(convexUrl).hostname,
+      ),
+    }
+  : undefined;
+
 const nextConfig: NextConfig = {
+  images,
   // PostHog calls endpoints with trailing slashes (/ingest/e/); redirecting
   // them would cost a round trip and can drop events sent while unloading.
   skipTrailingSlashRedirect: true,
