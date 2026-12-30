@@ -417,12 +417,15 @@ function RoomLoaded({
                         </span>
                       )}
                     </div>
-                    {m.userId !== viewerUserId && !m.player.isGuest && (
-                      <MemberFriendAction
-                        userId={m.userId}
-                        name={m.player.name}
-                      />
-                    )}
+                    {/* Guests can't have Friends, on either side. */}
+                    {viewerMember?.player.isGuest === false &&
+                      m.userId !== viewerUserId &&
+                      !m.player.isGuest && (
+                        <MemberFriendAction
+                          userId={m.userId}
+                          name={m.player.name}
+                        />
+                      )}
                   </li>
                 );
               })}
