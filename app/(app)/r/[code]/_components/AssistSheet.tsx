@@ -12,6 +12,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import { useHydrated } from "@/lib/use-hydrated";
 import { HintGiveupBar } from "./HintGiveupBar";
 import { HostRequestList } from "./HostRequestRows";
 import { usePendingRequests } from "./PendingRequests";
@@ -31,6 +32,7 @@ export function AssistSheet() {
   const waiting = isHost ? requests.waiting.length : 0;
   const waitingLabel = `${waiting} request${waiting === 1 ? "" : "s"}`;
   const close = () => setOpen(false);
+  const isHydrated = useHydrated();
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -38,6 +40,7 @@ export function AssistSheet() {
         <Button
           ref={setTrigger}
           variant="outline"
+          disabled={!isHydrated}
           className="relative h-full min-h-10 px-3"
           aria-label={
             waiting > 0 ? `Need help? ${waitingLabel} waiting` : undefined

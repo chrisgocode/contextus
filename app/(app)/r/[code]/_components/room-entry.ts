@@ -246,6 +246,9 @@ export type RoomEntry =
   // queries describe a non-member, so this stays until the page is gone.
   | { kind: "leaving"; view: RoomView };
 
+/** How long the server's Room may stand in for a live one. */
+export const LIVE_ROOM_LIMIT_MS = 10_000;
+
 /**
  * Loads a Room by code, joins it once the viewer is signed in and the Room is
  * active, and says what the page should show. A failed join stays failed for
@@ -260,11 +263,20 @@ export function useRoomEntry(code: string): RoomEntry {
   const liveData = useQuery(api.rooms.getByCode, { code });
   // Auth and the Room switch to live together, so the page never pairs the
   // server's answer to one with the browser's answer to the other.
+  const isLive = !auth.isLoading && liveData !== undefined;
   const { isLoading, isAuthenticated, data } = useUntilLive(
     serverRoom === null ? undefined : { ...serverRoom, isLoading: false },
     { ...auth, data: liveData },
-    !auth.isLoading && liveData !== undefined,
+    isLive,
   );
+  // The server's Room must not pass for a live one if the browser never
+  // reaches Convex.
+  const [isOverdue, setIsOverdue] = useState(false);
+  useEffect(() => {
+    if (isLive) return;
+    const timer = setTimeout(setIsOverdue, LIVE_ROOM_LIMIT_MS, true);
+    return () => clearTimeout(timer);
+  }, [isLive]);
   const join = useMutation(api.rooms.join);
   const leaveMutation = useMutation(api.rooms.leave);
   const viewerUserId = data?.viewerUserId ?? null;
@@ -395,7 +407,7 @@ export function useRoomEntry(code: string): RoomEntry {
 
   if (leavingView !== null) return { kind: "leaving", view: leavingView };
   if (data?.room.status === "ended") return { kind: "ended" };
-  if (isLoading || data === undefined)
+  if (isLoading || data === undefined || (isOverdue && !isLive))
     return { kind: "loading", waiting: created };
   if (data === null) return { kind: "notFound" };
   if (!isAuthenticated) {

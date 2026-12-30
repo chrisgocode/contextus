@@ -6,6 +6,7 @@ import type { ServerRoom } from "@/app/(app)/r/[code]/_components/server-room";
 import { act, fireEvent, render, screen } from "./test-utils";
 
 const mocks = vi.hoisted(() => ({
+  useConvex: vi.fn(),
   useMutation: vi.fn(),
   useQuery: vi.fn(),
 }));
@@ -17,6 +18,10 @@ const roomOf = (viewerUserId: string | null, members: unknown[]) => ({
   members,
   viewerUserId,
   isViewerHost: false,
+});
+const endedRoom = (viewerUserId: string | null, members: unknown[]) => ({
+  ...roomOf(viewerUserId, members),
+  room: { _id: "room", code: "ABCDEF", status: "ended" },
 });
 const sent = (room: Partial<ServerRoom>) =>
   ({ code: "ABCDEF", ...room }) as ServerRoom;
@@ -176,8 +181,237 @@ describe("a Room page the server sent", () => {
     expect(join).not.toHaveBeenCalled();
   });
 
+  // What changed between the server reading the Room and the browser's first
+  // live answer, and what the page must show for it.
+  const signedIn = { isLoading: false, isAuthenticated: true };
+  const signedOutAuth = { isLoading: false, isAuthenticated: false };
+  it.each<
+    [string, ServerRoom, typeof auth, { room: unknown; game?: unknown }, string]
+  >([
+    [
+      "the Game ended",
+      asMember,
+      signedIn,
+      { room: roomOf("alex", [alex]), game: null },
+      "member no game",
+    ],
+    [
+      "another Game started",
+      asMember,
+      signedIn,
+      { room: roomOf("alex", [alex]), game: { _id: "next-game" } },
+      "member next-game",
+    ],
+    [
+      "a Game started where there was none",
+      sent({ ...asMember, activeGame: undefined }),
+      signedIn,
+      { room: roomOf("alex", [alex]), game: { _id: "next-game" } },
+      "member next-game",
+    ],
+    [
+      "the Room ended",
+      asMember,
+      signedIn,
+      { room: endedRoom("alex", [alex]) },
+      "ended",
+    ],
+    [
+      "the Room ended before the visitor joined",
+      signedOut,
+      signedOutAuth,
+      { room: endedRoom(null, []) },
+      "ended",
+    ],
+    ["the Room is gone", asMember, signedIn, { room: null }, "notFound"],
+    [
+      "the member was signed out",
+      asMember,
+      signedOutAuth,
+      { room: roomOf(null, []) },
+      "needsAuth",
+    ],
+    [
+      "the member's session ended",
+      asMember,
+      signedIn,
+      { room: roomOf(null, []) },
+      "sessionExpired",
+    ],
+    [
+      "the visitor signed in from another tab",
+      signedOut,
+      signedIn,
+      { room: roomOf("alex", []) },
+      "joining",
+    ],
+    [
+      "the visitor signed in as a member from another tab",
+      signedOut,
+      signedIn,
+      { room: roomOf("alex", [alex]), game: null },
+      "member no game",
+    ],
+    [
+      "the code now has a Room",
+      sent({ isAuthenticated: false, data: null }),
+      signedOutAuth,
+      { room: roomOf(null, []) },
+      "needsAuth",
+    ],
+  ])("follows the browser when %s", async (_, room, nextAuth, next, shown) => {
+    const { rerender } = await open(room);
+    auth = nextAuth;
+    live = { game: undefined, ...next };
+    rerender();
+    expect(shows()).toBe(shown);
+  });
+
+  // As any page load does for someone who isn't in the Room.
+  it("joins again, once, when the member left in another tab", async () => {
+    const { rerender } = await open(asMember);
+    auth = signedIn;
+    live.room = roomOf("alex", []);
+    rerender();
+    rerender();
+    expect(shows()).toBe("joining");
+    expect(join).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops showing the server's Room when the browser can't connect", async () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = await open(asMember);
+      const wait = (ms: number) =>
+        act(async () => void vi.advanceTimersByTime(ms));
+      await wait(entry.LIVE_ROOM_LIMIT_MS - 1);
+      expect(shows()).toBe("member server-game");
+      await wait(1);
+      expect(shows()).toBe("loading");
+
+      auth = signedIn;
+      live = { room: roomOf("alex", [alex]), game: { _id: "live-game" } };
+      rerender();
+      expect(shows()).toBe("member live-game");
+      await wait(entry.LIVE_ROOM_LIMIT_MS);
+      expect(shows()).toBe("member live-game");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a leave on screen, however long the browser takes to connect", async () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = await open(asMember);
+      await act(async () => fireEvent.click(screen.getByText("Leave")));
+      await act(
+        async () => void vi.advanceTimersByTime(entry.LIVE_ROOM_LIMIT_MS),
+      );
+      expect(shows()).toBe("leaving");
+      auth = signedIn;
+      live.room = roomOf("alex", []);
+      rerender();
+      expect(shows()).toBe("leaving");
+      expect(join).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("works it out alone when the server sent nothing", async () => {
     await open(null);
+    expect(shows()).toBe("loading");
+  });
+});
+
+describe("a guess log the server sent", () => {
+  const row = (count: number) => ({
+    _id: `row${count}`,
+    userId: "alex",
+    lemma: `word${count}`,
+    distance: count,
+    source: "guess",
+    createdAt: count,
+    count,
+  });
+  const withGuesses = sent({
+    ...asMember,
+    guesses: {
+      entries: [row(1), row(2)],
+      players: [],
+      isDone: true,
+    } as never,
+  });
+
+  async function openLog(gameId = "server-game") {
+    const { useGuessLog } =
+      await import("@/app/(app)/r/[code]/_components/guess-log");
+    const browser = { latest: undefined as unknown, revision: 0 };
+    const query = vi.fn(async (_: unknown, { after }: { after: number }) => ({
+      entries: [1, 2, 3, 4].filter((count) => count >= after).map(row),
+      players: [],
+      isDone: true,
+    }));
+    mocks.useConvex.mockReturnValue({ query });
+    mocks.useQuery.mockImplementation(() => browser.latest);
+    function Log() {
+      const log = useGuessLog(gameId as never, browser.revision, []);
+      const rows = log && [...log.entries.values()].map((entry) => entry.count);
+      return <output>{rows ? rows.join(" ") : "loading"}</output>;
+    }
+    const pending = Promise.resolve(withGuesses);
+    const tree = () => (
+      <server.ServerRoomContext value={pending}>
+        <Suspense>
+          <Log />
+        </Suspense>
+      </server.ServerRoomContext>
+    );
+    let view!: ReturnType<typeof render>;
+    await act(async () => {
+      view = render(tree());
+    });
+    return {
+      loads: () => query.mock.calls.map(([, { after }]) => after),
+      hears: async (change: Partial<typeof browser>) => {
+        Object.assign(browser, change);
+        await act(async () => view.rerender(tree()));
+      },
+    };
+  }
+
+  it("is on screen at once, and isn't loaded again if nothing changed", async () => {
+    const { loads, hears } = await openLog();
+    expect(shows()).toBe("1 2");
+    await hears({ latest: row(2) });
+    expect(shows()).toBe("1 2");
+    expect(loads()).toEqual([]);
+  });
+
+  it("gains a guess made before the browser connected", async () => {
+    const { loads, hears } = await openLog();
+    await hears({ latest: row(3) });
+    expect(shows()).toBe("1 2 3");
+    expect(loads()).toEqual([]);
+  });
+
+  it("loads only what it lacks when several were made", async () => {
+    const { loads, hears } = await openLog();
+    await hears({ latest: row(4) });
+    expect(shows()).toBe("1 2 3 4");
+    expect(loads()).toEqual([2]);
+  });
+
+  it("is loaded again when a merge changed who guessed", async () => {
+    const { loads, hears } = await openLog();
+    await hears({ latest: row(4), revision: 1 });
+    expect(shows()).toBe("1 2 3 4");
+    expect(loads()).toEqual([0]);
+  });
+
+  it("isn't used for another Game", async () => {
+    await openLog("next-game");
     expect(shows()).toBe("loading");
   });
 });
