@@ -4,6 +4,7 @@ import {
   env,
   internalMutation,
   type ActionCtx,
+  type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
 import type { EventProperties } from "./analytics";
@@ -139,14 +140,9 @@ export function puzzleWordOracle(
       } catch (error) {
         return { kind: "failure", error };
       }
-      if (result.ok) {
-        await ctx.runMutation(internal.wordOracle._cacheDistance, {
-          contextoGameId,
-          input: word,
-          lemma: result.lemma,
-          distance: result.distance,
-        });
-      } else {
+      // A known word is cached by `_apply`, so the player doesn't wait on a
+      // mutation of its own for it.
+      if (!result.ok) {
         await ctx.runMutation(internal.wordOracle._cacheUnknownWord, {
           contextoGameId,
           word,
@@ -247,6 +243,35 @@ export const _cacheUnknownWord = internalMutation({
 
 // Stores the canonical lemma's distance and, when Contexto canonicalized the
 // input (e.g. "dogs" -> "dog"), an alias row keyed by the raw input.
+export async function cacheDistance(
+  ctx: MutationCtx,
+  {
+    contextoGameId,
+    input,
+    lemma,
+    distance,
+  }: ScoredLemma & { contextoGameId: number; input: string },
+) {
+  const rows = [
+    { lemma, distance },
+    ...(input === lemma
+      ? []
+      : [{ lemma: input, distance, canonicalLemma: lemma }]),
+  ];
+  for (const row of rows) {
+    const existing = await ctx.db
+      .query("wordDistances")
+      .withIndex("by_game_lemma", (q) =>
+        q.eq("contextoGameId", contextoGameId).eq("lemma", row.lemma),
+      )
+      .unique();
+    if (existing === null) {
+      await ctx.db.insert("wordDistances", { contextoGameId, ...row });
+    }
+  }
+}
+
+// For hint tips. Guesses are cached by `_apply`.
 export const _cacheDistance = internalMutation({
   args: {
     contextoGameId: v.number(),
@@ -254,24 +279,8 @@ export const _cacheDistance = internalMutation({
     lemma: v.string(),
     distance: v.number(),
   },
-  handler: async (ctx, { contextoGameId, input, lemma, distance }) => {
-    const rows = [
-      { lemma, distance },
-      ...(input === lemma
-        ? []
-        : [{ lemma: input, distance, canonicalLemma: lemma }]),
-    ];
-    for (const row of rows) {
-      const existing = await ctx.db
-        .query("wordDistances")
-        .withIndex("by_game_lemma", (q) =>
-          q.eq("contextoGameId", contextoGameId).eq("lemma", row.lemma),
-        )
-        .unique();
-      if (existing === null) {
-        await ctx.db.insert("wordDistances", { contextoGameId, ...row });
-      }
-    }
+  handler: async (ctx, args) => {
+    await cacheDistance(ctx, args);
     return null;
   },
 });
