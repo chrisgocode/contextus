@@ -49,13 +49,14 @@ function toFailure(
 export type RoomEntryAuth = {
   isLoading: boolean;
   isAuthenticated: boolean;
+  sessionEnded?: boolean;
   signIn: (provider: "anonymous") => Promise<unknown>;
 };
 
 function useConvexEntryAuth(): RoomEntryAuth {
-  const { isLoading, isAuthenticated } = useSessionAuth();
+  const auth = useSessionAuth();
   const { signIn } = useAuthActions();
-  return { isLoading, isAuthenticated, signIn };
+  return { ...auth, signIn };
 }
 
 /**
@@ -80,7 +81,7 @@ function useEntryAuth() {
  * mounted callers can release their controls without navigating.
  */
 export function useCreateRoom() {
-  const { isLoading, isAuthenticated, signIn } = useEntryAuth();
+  const { isLoading, isAuthenticated, sessionEnded, signIn } = useEntryAuth();
   const create = useMutation(api.rooms.create);
   const viewer = useQuery(api.users.getUser, isAuthenticated ? {} : "skip");
   const previousViewer = useRef<string | null>(null);
@@ -118,6 +119,13 @@ export function useCreateRoom() {
   }, [invalidate]);
 
   useEffect(() => {
+    // The previous viewer is gone, so drop what they started. A create from here
+    // on goes to whichever viewer the page settles on, as on first load.
+    if (sessionEnded && hadToken.current) {
+      invalidate();
+      previousViewer.current = null;
+      hadToken.current = false;
+    }
     const next: AuthReadiness = isLoading
       ? "loading"
       : isAuthenticated
@@ -137,7 +145,7 @@ export function useCreateRoom() {
       waiter.resolve(next === "tokenReady");
       return false;
     });
-  }, [isLoading, isAuthenticated, invalidate]);
+  }, [isLoading, isAuthenticated, sessionEnded, invalidate]);
 
   useEffect(() => {
     const next = viewer?._id ?? null;

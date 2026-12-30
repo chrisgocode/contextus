@@ -23,10 +23,14 @@ export const EndedSessionContext = createContext<string | null>(null);
  * Nothing clears the auth cookie then. Every tab shares it, and a response
  * that clears it could land after a sign-in in another tab and sign that out.
  * Convex Auth replaces or clears it when it next refreshes the token.
+ *
+ * `sessionEnded` is set while the session is known to be deleted and the cookie
+ * is being checked for a newer one.
  */
 export function useSessionAuth(): {
   isLoading: boolean;
   isAuthenticated: boolean;
+  sessionEnded?: boolean;
 } {
   const { isLoading, isAuthenticated } = useConvexAuth();
   const token = useAuthToken();
@@ -41,9 +45,9 @@ export function useSessionAuth(): {
   if (!isAuthenticated) return { isLoading, isAuthenticated };
   if (staleSession === null) return { isLoading, isAuthenticated: true };
   // The answer can still be about the session before this token's.
-  const hasEnded =
-    staleSession !== undefined &&
-    staleSession === sessionOf(token) &&
-    staleSession === endedSession;
-  return { isLoading: isLoading || !hasEnded, isAuthenticated: false };
+  if (staleSession === undefined || staleSession !== sessionOf(token))
+    return { isLoading: true, isAuthenticated: false };
+  if (staleSession !== endedSession)
+    return { isLoading: true, isAuthenticated: false, sessionEnded: true };
+  return { isLoading, isAuthenticated: false };
 }

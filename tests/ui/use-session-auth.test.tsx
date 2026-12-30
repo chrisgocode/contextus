@@ -101,7 +101,7 @@ describe("useSessionAuth", () => {
   it("is signed out once the cookie holds the deleted session too", async () => {
     mocks.staleSession = "guest";
     const { result } = renderAuth();
-    expect(result.current).toEqual(loading);
+    expect(result.current).toEqual({ ...loading, sessionEnded: true });
 
     await waitFor(() => expect(result.current).toEqual(signedOut));
     // Refreshing would clear the cookies.
