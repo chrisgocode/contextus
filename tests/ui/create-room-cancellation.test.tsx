@@ -20,13 +20,16 @@ vi.mock("convex/react", () => ({
     isLoading: mocks.loading,
   }),
   useMutation: () => mocks.create,
+  useConvex: () => ({ prewarmQuery: () => {} }),
   useQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
     if (getFunctionName(ref) === "users:getUser")
       return { _id: mocks.viewer, isAnonymous: true };
     return undefined;
   },
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ prefetch: () => {}, push: mocks.push }),
+}));
 vi.mock("@/app/(app)/r/[code]/_components/calendar-loader", () => ({
   preloadCalendar: () => {},
 }));
