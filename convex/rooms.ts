@@ -262,33 +262,45 @@ export const listRecentGroups = query({
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .order("desc")
       .take(MAX_RECENT_MEMBERSHIPS);
-    const rooms = await Promise.all(
-      memberships.map(async ({ roomId }) => {
-        const room = await ctx.db.get("rooms", roomId);
-        if (room === null) return null;
-        const [lastActivityAt, rows] = await Promise.all([
-          lastRoomActivityAt(ctx, roomId),
+    // Members come first because they rule out solo Rooms and Rooms with a
+    // Guest, whose Room and activity then never need reading.
+    const memberRows = (
+      await Promise.all(
+        memberships.map(({ roomId }) =>
           ctx.db
             .query("roomMembers")
             .withIndex("by_room_user", (q) => q.eq("roomId", roomId))
             .take(101),
+        ),
+      )
+    ).filter((rows) => rows.length >= 2 && rows.length <= 100);
+    const players = await loadPlayers(
+      ctx,
+      memberRows.flat().map((member) => member.userId),
+    );
+    const groups = memberRows.filter((rows) =>
+      rows.every(({ userId }) => {
+        const player = players.get(userId)!;
+        return player.exists && !player.isGuest;
+      }),
+    );
+    const rooms = await Promise.all(
+      groups.map(async (rows) => {
+        const { roomId } = rows[0];
+        const [room, lastActivityAt] = await Promise.all([
+          ctx.db.get("rooms", roomId),
+          lastRoomActivityAt(ctx, roomId),
         ]);
-        if (rows.length < 2 || rows.length > 100) return null;
-        const players = await loadPlayers(
-          ctx,
-          rows.map((m) => m.userId),
-        );
-        const members = rows.map((member) => {
-          const player = players.get(member.userId)!;
-          if (!player.exists || player.isGuest) return null;
-          return { userId: member.userId, player, joinedAt: member.joinedAt };
-        });
-        if (members.some((member) => member === null)) return null;
+        if (room === null) return null;
         return {
           roomId,
           lastActivityAt: lastActivityAt || room._creationTime,
-          members: members
-            .filter((member) => member !== null)
+          members: rows
+            .map(({ userId, joinedAt }) => ({
+              userId,
+              player: players.get(userId)!,
+              joinedAt,
+            }))
             .sort((a, b) => a.joinedAt - b.joinedAt),
         };
       }),
