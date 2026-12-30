@@ -62,8 +62,9 @@ export default defineConfig({
         },
       },
     ],
+    // Collected only with `--coverage`, which `bun run test` passes. The
+    // thresholds cover the whole suite, so a run of a few files would fail them.
     coverage: {
-      enabled: true,
       provider: "v8",
       reporter: ["text", "html", "lcov", "json-summary"],
       include: ["app/**/*.{ts,tsx}", "convex/**/*.ts"],
