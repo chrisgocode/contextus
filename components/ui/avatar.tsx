@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Avatar as AvatarPrimitive } from "radix-ui";
 
+import { avatarSrc } from "@/lib/avatar-src";
 import { cn } from "@/lib/utils";
 
 function Avatar({
@@ -27,11 +28,23 @@ function Avatar({
 
 function AvatarImage({
   className,
+  src,
   ...props
-}: React.ComponentProps<typeof AvatarPrimitive.Image>) {
+}: Omit<
+  React.ComponentProps<typeof AvatarPrimitive.Image>,
+  "src" | "onLoadingStatusChange"
+> & {
+  src: string;
+}) {
+  // If the small version can't be made, the original still can be shown.
+  const [failed, setFailed] = React.useState<string | null>(null);
   return (
     <AvatarPrimitive.Image
       data-slot="avatar-image"
+      src={failed === src ? src : avatarSrc(src)}
+      onLoadingStatusChange={(status) => {
+        if (status === "error") setFailed(src);
+      }}
       className={cn(
         "aspect-square size-full rounded-full object-cover",
         className,
