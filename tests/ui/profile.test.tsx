@@ -13,6 +13,7 @@ import {
 } from "./test-utils";
 
 const mocks = vi.hoisted(() => ({
+  shrinkAvatar: vi.fn(),
   generateUploadUrl: vi.fn(),
   fetch: vi.fn(),
   createObjectURL: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock("next/navigation", () => ({
   notFound: mocks.notFound,
   useRouter: () => ({ replace: mocks.replace }),
 }));
+vi.mock("@/lib/shrink-avatar", () => ({ shrinkAvatar: mocks.shrinkAvatar }));
 
 vi.mock("@/app/(app)/user/[username]/_components/ActivityGraph", () => ({
   ActivityGraph: () => <div>Activity graph</div>,
@@ -66,6 +68,7 @@ function deferred<T>() {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.updateProfile.mockReset().mockResolvedValue(null);
+  mocks.shrinkAvatar.mockReset().mockImplementation(async (file) => file);
   mocks.generateUploadUrl
     .mockReset()
     .mockResolvedValue("https://upload.example/avatar");
@@ -468,6 +471,32 @@ describe("ProfileClient", () => {
     ]);
     expect(mocks.revokeObjectURL).toHaveBeenCalledExactlyOnceWith(
       "blob:avatar-1",
+    );
+  });
+
+  it("uploads the shrunk picture instead of the chosen file", async () => {
+    const shrunk = new Blob(["small"], { type: "image/webp" });
+    mocks.shrinkAvatar.mockResolvedValue(shrunk);
+    const user = userEvent.setup();
+    const { container } = render(<ProfileClient username="alex" />);
+    await user.click(
+      screen.getByRole("button", { name: "Change profile picture" }),
+    );
+    const file = new File(["photo"], "avatar.jpg", { type: "image/jpeg" });
+    await user.upload(
+      container.querySelector<HTMLInputElement>('input[type="file"]')!,
+      file,
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.updateProfile).toHaveBeenCalledOnce());
+    expect(mocks.shrinkAvatar).toHaveBeenCalledExactlyOnceWith(file);
+    expect(mocks.fetch).toHaveBeenCalledExactlyOnceWith(
+      "https://upload.example/avatar",
+      {
+        method: "POST",
+        headers: { "Content-Type": "image/webp" },
+        body: shrunk,
+      },
     );
   });
 
