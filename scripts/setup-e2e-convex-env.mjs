@@ -54,7 +54,7 @@ fs.writeFileSync(
   ].join("\n"),
 );
 
-// In CI this runs while `convex dev` makes its first push.
+// Retried because a `convex dev` running alongside may be pushing.
 const status = retryOnOcc(() =>
   spawnCaptured(
     "npx",
