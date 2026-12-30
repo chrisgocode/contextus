@@ -7,7 +7,7 @@ import {
 } from "@/app/_components/achievement-metadata";
 import { Achievements } from "@/app/(app)/user/[username]/_components/Achievements";
 import { ActivityGraph } from "@/app/(app)/user/[username]/_components/ActivityGraph";
-import { achievementDefinitions } from "@/convex/lib/achievements";
+import { achievementDefinitions } from "@/convex/lib/achievementDefinitions";
 import { act, render, screen, userEvent } from "./test-utils";
 
 afterEach(() => vi.useRealTimers());

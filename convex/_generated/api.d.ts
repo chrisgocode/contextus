@@ -25,6 +25,7 @@ import type * as guestMerge from "../guestMerge.js";
 import type * as hints from "../hints.js";
 import type * as http from "../http.js";
 import type * as lib_accountLifecycle from "../lib/accountLifecycle.js";
+import type * as lib_achievementDefinitions from "../lib/achievementDefinitions.js";
 import type * as lib_achievementRules from "../lib/achievementRules.js";
 import type * as lib_achievementTransitions from "../lib/achievementTransitions.js";
 import type * as lib_achievements from "../lib/achievements.js";
@@ -89,6 +90,7 @@ declare const fullApi: ApiFromModules<{
   hints: typeof hints;
   http: typeof http;
   "lib/accountLifecycle": typeof lib_accountLifecycle;
+  "lib/achievementDefinitions": typeof lib_achievementDefinitions;
   "lib/achievementRules": typeof lib_achievementRules;
   "lib/achievementTransitions": typeof lib_achievementTransitions;
   "lib/achievements": typeof lib_achievements;

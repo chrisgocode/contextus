@@ -9,7 +9,6 @@ import {
   type AchievementId,
   type AchievementRepository,
   type AchievementStats,
-  achievementDefinitions,
   createAchievementService,
 } from "./lib/achievements";
 import {
@@ -19,9 +18,10 @@ import {
   firstSolve,
 } from "./lib/achievementTransitions";
 import {
+  achievementDefinitions,
   type CounterRuleId,
-  counterAchievementRules,
-} from "./lib/achievementRules";
+} from "./lib/achievementDefinitions";
+import { counterAchievementRules } from "./lib/achievementRules";
 import {
   findAchievementStats,
   findPlayerStats,
