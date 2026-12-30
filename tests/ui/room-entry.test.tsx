@@ -48,13 +48,12 @@ const room = {
   room: { _id: "room", code: "ABCDEF", status: "active" },
   viewerUserId: "user",
 };
-const game = { _id: "game", contextoGameId: 123 };
+const game = { _id: "game", contextoGameId: 123, status: "in_progress" };
 
 // What the Room and game queries return. Change a field, then rerender, to
 // model a query update. A skipped query returns undefined, like Convex.
 let queries: {
   getByCode: (args: { code: string }) => unknown;
-  getActive: unknown;
   listFinished: unknown;
   viewer: unknown;
 };
@@ -87,8 +86,7 @@ beforeEach(() => {
   };
   queries = {
     getByCode: () => room,
-    getActive: game,
-    listFinished: [],
+    listFinished: [game],
     viewer: { _id: "user" },
   };
   mocks.join.mockResolvedValue(null);
@@ -105,7 +103,6 @@ beforeEach(() => {
     if (args === "skip") return undefined;
     if (name === "users:getUser") return queries.viewer;
     if (name === "rooms:getByCode") return queries.getByCode(args);
-    if (name === "games:getActive") return queries.getActive;
     if (name === "games:listFinished") return queries.listFinished;
     throw new Error(`Unexpected query: ${name}`);
   });
@@ -222,7 +219,7 @@ it("an old leave failure cannot replace the next Room's leaving view", async () 
 
 it("an abandoned destination cannot keep its created-Room setup handoff", () => {
   markRoomCreated("ABCDEF");
-  queries.getActive = undefined;
+  queries.listFinished = undefined;
   const page = render(<EntryScreen code="GHIJKL" />, { wrapper });
   page.unmount();
   auth.isLoading = true;
@@ -539,7 +536,7 @@ describe("useRoomEntry", () => {
   });
 
   it("opens a Room this client just created on game setup", () => {
-    queries.getActive = undefined;
+    queries.listFinished = undefined;
     markRoomCreated("ABCDEF");
     auth.isLoading = true;
     const first = renderEntry();
@@ -558,6 +555,59 @@ describe("useRoomEntry", () => {
     expect(second.result.current).toMatchObject({
       kind: "member",
       view: { activeGame: undefined },
+    });
+  });
+
+  it("stops opening on game setup once the created Room's Games load", () => {
+    markRoomCreated("ABCDEF");
+    queries.listFinished = [];
+    const { result, rerender } = renderEntry();
+    expect(result.current).toMatchObject({
+      view: { activeGame: null, lastFinished: [] },
+    });
+
+    // From here on, loading is an ordinary load.
+    queries.listFinished = undefined;
+    rerender({ code: "ABCDEF" });
+    expect(result.current).toMatchObject({ view: { activeGame: undefined } });
+  });
+
+  it("has no Game to show until the Room's Games load", () => {
+    queries.listFinished = undefined;
+    const { result } = renderEntry();
+    expect(result.current).toMatchObject({
+      kind: "member",
+      view: { activeGame: undefined, lastFinished: undefined },
+    });
+  });
+
+  it.each(["won", "given_up"])(
+    "shows how a %s Game ended in the update that ends it",
+    (status) => {
+      const { result, rerender } = renderEntry();
+      expect(result.current).toMatchObject({
+        view: { activeGame: game, lastFinished: undefined },
+      });
+
+      const finished = { ...game, status, answerLemma: "answer" };
+      queries.listFinished = [finished];
+      rerender({ code: "ABCDEF" });
+      expect(result.current).toMatchObject({
+        view: { activeGame: null, lastFinished: [finished] },
+      });
+    },
+  );
+
+  it("replaces a finished Game with the next one to start", () => {
+    queries.listFinished = [{ ...game, status: "won" }];
+    const { result, rerender } = renderEntry();
+    expect(result.current).toMatchObject({ view: { activeGame: null } });
+
+    const next = { ...game, _id: "next" };
+    queries.listFinished = [next];
+    rerender({ code: "ABCDEF" });
+    expect(result.current).toMatchObject({
+      view: { activeGame: next, lastFinished: undefined },
     });
   });
 
