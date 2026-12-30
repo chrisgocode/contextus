@@ -13,7 +13,7 @@ import {
 } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { appErrorData } from "@/convex/lib/errors";
+import { appError, appErrorData } from "@/convex/lib/errors";
 import type { ErrorContext } from "@/lib/client-errors";
 import { reportClientError, runMutation } from "@/lib/report-error";
 import { useSessionAuth } from "@/lib/use-session-auth";
@@ -55,7 +55,15 @@ export type RoomEntryAuth = {
 
 function useConvexEntryAuth(): RoomEntryAuth {
   const auth = useSessionAuth();
-  const { signIn } = useAuthActions();
+  const { signIn: convexSignIn } = useAuthActions();
+  const signIn = useCallback(
+    async (provider: "anonymous") => {
+      // Nothing but the sign-up limit resolves a Guest sign-in without tokens.
+      const { signingIn } = await convexSignIn(provider, { limitAsNull: true });
+      if (!signingIn) throw appError("rateLimited");
+    },
+    [convexSignIn],
+  );
   return { ...auth, signIn };
 }
 
@@ -230,7 +238,9 @@ export type RoomEntry =
   | { kind: "ended" }
   // The viewer was a member here and left in another tab; the page goes home.
   | { kind: "leftElsewhere" }
-  | { kind: "needsAuth"; code: string; joinAsGuest: () => Promise<void> }
+  // `joinAsGuest` resolves to whether the Guest signed in, which is before
+  // `needsAuth` ends; a failure is reported.
+  | { kind: "needsAuth"; code: string; joinAsGuest: () => Promise<boolean> }
   // Signed in, but the server no longer knows the viewer.
   | { kind: "sessionExpired" }
   | { kind: "guestLimit" }
@@ -381,10 +391,11 @@ export function useRoomEntry(code: string): RoomEntry {
       kind: "needsAuth",
       code: data.room.code,
       joinAsGuest: async () => {
-        await runMutation(() => signIn("anonymous"), {
+        const result = await runMutation(() => signIn("anonymous"), {
           context: "room.guestJoin",
           fallback: "Could not join as guest. Try again.",
         });
+        return result.ok;
       },
     };
   }

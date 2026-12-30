@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
-import { internal } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
-import { rateLimits } from "../lib/rateLimits";
+import { rateLimiter, rateLimits } from "../lib/rateLimits";
 import { asUser, seedUser, sessionOf, setupTest } from "../testHelpers.test";
 
 // Convex Auth runs these callbacks inside its `auth:store` mutation, which
@@ -198,4 +198,22 @@ test("Guest sign-ups are rate limited across everyone", async () => {
 
   const users = await t.run((ctx) => ctx.db.query("users").collect());
   expect(users).toHaveLength(rateLimits.createGuest.capacity);
+});
+
+test("a Guest sign-up over the limit resolves without tokens for clients that ask", async () => {
+  const t = setupTest();
+  await t.run((ctx) =>
+    rateLimiter.limit(ctx, "createGuest", {
+      count: rateLimits.createGuest.capacity,
+    }),
+  );
+  const signIn = (params: { limitAsNull?: boolean }) =>
+    t.action(api.auth.signIn, { provider: "anonymous", params });
+
+  expect(await signIn({ limitAsNull: true })).toEqual({ tokens: null });
+  // A tab from before `limitAsNull` still gets the error.
+  await expect(signIn({})).rejects.toMatchObject({
+    data: { code: "rateLimited" },
+  });
+  expect(await t.run((ctx) => ctx.db.query("users").collect())).toEqual([]);
 });
