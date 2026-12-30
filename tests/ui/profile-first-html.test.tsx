@@ -78,7 +78,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function openProfile(sent: ServerProfile | null) {
+async function openProfile(
+  sent: ServerProfile | null | Promise<ServerProfile | null>,
+) {
   const { ProfilePage } =
     await import("@/app/(app)/user/[username]/_components/ProfilePage");
   const page = (
@@ -144,6 +146,19 @@ describe("ProfilePage", () => {
     mocks.live.answers = answers("Alex", false);
     await update();
     expect(screen.getByRole("heading", { name: "Alex" })).toBeVisible();
+  });
+
+  it("doesn't wait for a hung server once live answers are in", async () => {
+    const { update } = await openProfile(new Promise(() => {}));
+    expect(screen.queryByRole("heading")).toBeNull();
+    // A signed-out answer from before auth settles isn't enough.
+    mocks.live.answers = answers("Alex", false);
+    await update();
+    expect(screen.queryByRole("heading")).toBeNull();
+    mocks.live.isLoading = false;
+    mocks.live.answers = answers("Alex", true);
+    await update();
+    expect(screen.getByRole("button", { name: "Edit Profile" })).toBeVisible();
   });
 });
 

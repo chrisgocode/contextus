@@ -71,13 +71,13 @@ test("a profile is on screen before any JavaScript, and stays", async ({
       visitor.getByRole("button", { name: "Edit Profile" }),
     ).toHaveCount(0);
 
+    // Nothing answers this press until the JavaScript arrives.
+    await visitor.getByRole("tab", { name: /^Silver/ }).click();
+
     release();
-    await expect(async () => {
-      await visitor.getByRole("tab", { name: /^Silver/ }).click();
-      await expect(
-        visitor.getByRole("heading", { name: "Silver" }),
-      ).toBeVisible({ timeout: 1000 });
-    }).toPass();
+    await expect(
+      visitor.getByRole("heading", { name: "Silver" }),
+    ).toBeVisible();
     expect((await seen.screens()).filter((s) => s !== "skeleton")).toEqual([
       player.name,
     ]);
