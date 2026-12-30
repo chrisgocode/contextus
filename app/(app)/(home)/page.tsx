@@ -46,6 +46,7 @@ import {
   useCreateRoom,
 } from "../r/[code]/_components/room-entry";
 import { AccountControl } from "./_components/AccountControl";
+import { ActiveRooms } from "./_components/ActiveRooms";
 
 export default function Home() {
   const { isAuthenticated, isLoading } = useConvexAuth();
@@ -101,7 +102,7 @@ export default function Home() {
           onOpeningChange={setOpeningRoom}
         />
         <JoinRoom onOpeningChange={setOpeningRoom} />
-        {isAuthenticated && <MyRooms />}
+        <ActiveRooms isLoading={isLoading} isAuthenticated={isAuthenticated} />
         {isRegistered && <RecentGroups key={currentUser?._id} />}
         {isRegistered && <FriendSuggestions />}
       </div>
@@ -594,32 +595,6 @@ function JoinRoom({
         />
         <Button type="submit">Join</Button>
       </form>
-    </section>
-  );
-}
-
-function MyRooms() {
-  const rooms = useQuery(api.rooms.listMine, {});
-  if (rooms === undefined) return null;
-  if (rooms.length === 0) return null;
-  return (
-    <section className="rounded-lg border p-6 flex flex-col gap-3">
-      <h2 className="text-lg font-semibold">Your active rooms</h2>
-      <ul className="flex flex-col gap-3">
-        {rooms.map((r) => (
-          <li
-            key={r._id}
-            className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-          >
-            <span className="border-l-2 border-primary/70 pl-3 font-mono text-base tracking-widest">
-              {r.code}
-            </span>
-            <Button asChild className="h-11 w-full sm:w-auto sm:min-w-36">
-              <a href={`/r/${r.code}`}>Join</a>
-            </Button>
-          </li>
-        ))}
-      </ul>
     </section>
   );
 }
