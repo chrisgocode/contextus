@@ -15,7 +15,7 @@ export function TimeZoneSync() {
     isAuthenticated ? {} : "skip",
   );
   const setTimeZone = useMutation(api.users.setTimeZone);
-  const userId = isAuthenticated ? currentUser?._id : undefined;
+  const userId = currentUser?._id;
 
   useEffect(() => {
     if (userId === undefined) return;

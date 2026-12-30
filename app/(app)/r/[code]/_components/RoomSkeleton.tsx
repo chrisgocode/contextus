@@ -89,16 +89,3 @@ export function GuessListSkeleton() {
     </div>
   );
 }
-
-export function HomeSkeleton() {
-  return (
-    <main className="mx-auto flex max-w-2xl flex-col gap-8 p-4 py-6 sm:p-8">
-      <div className="flex justify-between items-center">
-        <Skeleton className="h-8 w-36" />
-        <Skeleton className="h-9 w-24" />
-      </div>
-      <Skeleton className="h-32 w-full rounded-lg" />
-      <Skeleton className="h-28 w-full rounded-lg" />
-    </main>
-  );
-}

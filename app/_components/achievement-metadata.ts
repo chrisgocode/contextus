@@ -269,31 +269,17 @@ export const achievementGroups: AchievementGroup[] = [
   },
 ];
 
-const achievementById = new Map<string, (typeof achievements)[number]>(
-  achievements.map((achievement) => [achievement.id, achievement]),
-);
-const groupByCategory = new Map(
-  achievementGroups.map((group) => [group.category, group]),
-);
-
-function getAchievementById(id: string) {
-  return achievementById.get(id) ?? null;
-}
-
-function getAchievementGroup(category: AchievementCategory) {
-  return groupByCategory.get(category) ?? achievementGroups[0];
+/** The group's trophy; a hidden achievement's changes once it is unlocked. */
+export function trophyImage(group: AchievementGroup, isUnlocked: boolean) {
+  return (isUnlocked && group.unlockedImage) || group.image;
 }
 
 export function getUnlockedAchievementMetadata(id: string) {
-  const achievement = getAchievementById(id);
-  if (achievement === null) return null;
-  const group = getAchievementGroup(achievement.category);
-  return {
-    achievement,
-    group,
-    trophy:
-      achievement.category === "hidden" && group.unlockedImage
-        ? group.unlockedImage
-        : group.image,
-  };
+  const achievement = achievements.find((candidate) => candidate.id === id);
+  // A tab from before an achievement existed can still be sent it.
+  if (achievement === undefined) return null;
+  const group = achievementGroups.find(
+    ({ category }) => category === achievement.category,
+  )!;
+  return { achievement, group, trophy: trophyImage(group, true) };
 }
