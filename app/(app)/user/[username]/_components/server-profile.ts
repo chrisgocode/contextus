@@ -34,12 +34,14 @@ let spent = false;
 
 /**
  * The server's answer, if it has one, fixed for as long as the calling
- * component is mounted. Suspends until the server has answered.
+ * component is mounted. Suspends until the server has answered, unless the
+ * browser already has its own answers.
  */
 export function useSentProfile(
   pending: Promise<ServerProfile | null> | null,
+  isLive: boolean,
 ): ServerProfile | null {
-  const sent = pending === null || spent ? null : use(pending);
+  const sent = pending === null || isLive || spent ? null : use(pending);
   const [profile] = useState(sent);
   useEffect(
     () => () => {

@@ -3,8 +3,8 @@ import { fetchQuery } from "convex/nextjs";
 import { api } from "@/convex/_generated/api";
 import type { ServerProfile } from "./server-profile";
 
-// The page can't start its own queries until this settles, so past this it is
-// better off without an answer.
+// The response stays open until this settles, and by then the browser is close
+// to having its own answers.
 export const SERVER_PROFILE_LIMIT_MS = 1000;
 
 /**

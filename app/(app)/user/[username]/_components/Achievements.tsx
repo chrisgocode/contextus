@@ -68,41 +68,44 @@ export function Achievements({
       </div>
 
       <div className="flex flex-col gap-3">
-        <div
-          aria-label="Achievement categories"
-          className="flex gap-1 overflow-x-auto border-b pb-2"
-          role="tablist"
-        >
-          {achievementGroups.map((group) => {
-            const isActive = group.category === activeGroup.category;
+        {/* A form keeps a press from before the JavaScript has loaded. */}
+        <form className="contents">
+          <div
+            aria-label="Achievement categories"
+            className="flex gap-1 overflow-x-auto border-b pb-2"
+            role="tablist"
+          >
+            {achievementGroups.map((group) => {
+              const isActive = group.category === activeGroup.category;
 
-            return (
-              <Button
-                key={group.category}
-                aria-controls={`achievements-${group.category}`}
-                aria-selected={isActive}
-                className="h-10 shrink-0 gap-2 px-3"
-                id={`achievements-${group.category}-tab`}
-                onClick={() => setActiveCategory(group.category)}
-                role="tab"
-                type="button"
-                variant={isActive ? "secondary" : "ghost"}
-              >
-                <Image
-                  src={group.image}
-                  alt=""
-                  width={20}
-                  height={20}
-                  className="opacity-65 grayscale"
-                />
-                <span>{group.label}</span>
-                <span className="text-muted-foreground text-xs">
-                  {unlockedByCategory.get(group.category) ?? 0}
-                </span>
-              </Button>
-            );
-          })}
-        </div>
+              return (
+                <Button
+                  key={group.category}
+                  aria-controls={`achievements-${group.category}`}
+                  aria-selected={isActive}
+                  className="h-10 shrink-0 gap-2 px-3"
+                  id={`achievements-${group.category}-tab`}
+                  formAction={() => setActiveCategory(group.category)}
+                  role="tab"
+                  type="submit"
+                  variant={isActive ? "secondary" : "ghost"}
+                >
+                  <Image
+                    src={group.image}
+                    alt=""
+                    width={20}
+                    height={20}
+                    className="opacity-65 grayscale"
+                  />
+                  <span>{group.label}</span>
+                  <span className="text-muted-foreground text-xs">
+                    {unlockedByCategory.get(group.category) ?? 0}
+                  </span>
+                </Button>
+              );
+            })}
+          </div>
+        </form>
 
         <div
           aria-labelledby={`achievements-${activeGroup.category}-tab`}
