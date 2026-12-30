@@ -155,6 +155,94 @@ describe("GuessInput", () => {
     expect(screen.getByPlaceholderText("Type a word…")).toHaveValue("");
   });
 
+  describe("when the connection is lost before the answer", () => {
+    const lost = new Error(
+      "[CONVEX A(guesses:submit)] Connection lost while action was in flight",
+    );
+
+    async function guess(submit: () => Promise<unknown>) {
+      convex.useAction.mockReturnValue(submit);
+      const onDuplicate = vi.fn();
+      const view = render(
+        <GuessInput
+          gameId={"game" as never}
+          onAchievementsUnlocked={vi.fn()}
+          onDuplicate={onDuplicate}
+        />,
+      );
+      const user = userEvent.setup();
+      const input = screen.getByPlaceholderText("Type a word…");
+      await user.type(input, "apple{Enter}");
+      return { input, onDuplicate, view };
+    }
+
+    it("sends the guess again, and accepts one that had landed", async () => {
+      const submit = vi.fn().mockRejectedValueOnce(lost).mockResolvedValue({
+        lemma: "apple",
+        distance: 5,
+        won: false,
+        alreadyGuessed: true,
+        message: "The word was already guessed.",
+        unlockedAchievementIds: [],
+      });
+      const { input, onDuplicate } = await guess(submit);
+      await waitFor(() => expect(input).toHaveValue(""));
+      expect(submit.mock.calls).toEqual([
+        [{ gameId: "game", word: "apple" }],
+        [{ gameId: "game", word: "apple" }],
+      ]);
+      expect(onDuplicate).not.toHaveBeenCalledWith("apple");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("celebrates a win that only the second try landed", async () => {
+      const submit = vi.fn().mockRejectedValueOnce(lost).mockResolvedValue({
+        lemma: "apple",
+        distance: 1,
+        won: true,
+        unlockedAchievementIds: [],
+      });
+      await guess(submit);
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith("You got it: apple!"),
+      );
+    });
+
+    it.each([
+      ["the word is unknown", { message: "Unknown word.", won: false }, null],
+      ["the Game has ended", null, appError("gameEnded")],
+      ["the connection is lost again", null, lost],
+    ])("shows the second answer when %s", async (_, answer, error) => {
+      const submit = vi.fn().mockRejectedValueOnce(lost);
+      if (error) submit.mockRejectedValue(error);
+      else submit.mockResolvedValue({ ...answer, unlockedAchievementIds: [] });
+      const { input } = await guess(submit);
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /Unknown word|already ended|Try again/,
+      );
+      expect(input).toHaveValue("apple");
+      expect(submit).toHaveBeenCalledTimes(2);
+    });
+
+    it("doesn't send it again for other errors", async () => {
+      const submit = vi.fn().mockRejectedValue(new Error("Server Error"));
+      await guess(submit);
+      await screen.findByRole("alert");
+      expect(submit).toHaveBeenCalledOnce();
+    });
+
+    it("doesn't send it again once the form is gone", async () => {
+      let lose!: () => void;
+      const submit = vi.fn(
+        () => new Promise((_, reject) => (lose = () => reject(lost))),
+      );
+      const { view } = await guess(submit);
+      view.unmount();
+      await act(async () => lose());
+      expect(submit).toHaveBeenCalledOnce();
+    });
+  });
+
   it.each(["accepted", "duplicate", "unknown", "failed"])(
     "ignores a stale %s completion after the Game changes",
     async (outcome) => {
