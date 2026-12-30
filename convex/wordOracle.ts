@@ -180,12 +180,22 @@ export async function findCachedDistance(
   contextoGameId: number,
   word: string,
 ): Promise<DistanceResult | null> {
-  const row = await ctx.db
-    .query("wordDistances")
-    .withIndex("by_game_lemma", (q) =>
-      q.eq("contextoGameId", contextoGameId).eq("lemma", word),
-    )
-    .unique();
+  // Read together so a word in neither cache, which still has to go to
+  // Contexto, waits for one read instead of two.
+  const [row, unknown] = await Promise.all([
+    ctx.db
+      .query("wordDistances")
+      .withIndex("by_game_lemma", (q) =>
+        q.eq("contextoGameId", contextoGameId).eq("lemma", word),
+      )
+      .unique(),
+    ctx.db
+      .query("unknownWords")
+      .withIndex("by_contextoGameId_and_word", (q) =>
+        q.eq("contextoGameId", contextoGameId).eq("word", word),
+      )
+      .unique(),
+  ]);
   if (row !== null) {
     return {
       ok: true,
@@ -193,12 +203,6 @@ export async function findCachedDistance(
       distance: row.distance,
     };
   }
-  const unknown = await ctx.db
-    .query("unknownWords")
-    .withIndex("by_contextoGameId_and_word", (q) =>
-      q.eq("contextoGameId", contextoGameId).eq("word", word),
-    )
-    .unique();
   if (unknown === null) return null;
   return { ok: false, error: unknown.error };
 }
