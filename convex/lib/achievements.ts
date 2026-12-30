@@ -1,6 +1,9 @@
 import type { Id } from "../_generated/dataModel";
 import {
+  achievementDefinitions,
   type CounterRuleId,
+} from "./achievementDefinitions";
+import {
   type EventRuleContext,
   counterRulesFor,
   evaluateCounterRules,
@@ -51,48 +54,6 @@ export type AchievementId =
   | "night_owl"
   | "early_bird"
   | "comeback_kid";
-
-type AchievementDefinition = {
-  id: AchievementId;
-  target: number;
-  hidden: boolean;
-};
-
-export const achievementDefinitions: AchievementDefinition[] = [
-  { id: "youll_get_there", target: 1, hidden: false },
-  { id: "getting_warmer", target: 1, hidden: false },
-  { id: "hot_on_the_trail", target: 1, hidden: false },
-  { id: "bullseye", target: 1, hidden: false },
-  { id: "word_explorer", target: 10, hidden: false },
-  { id: "on_a_roll", target: 3, hidden: false },
-  { id: "sharp_mind", target: 1, hidden: false },
-  { id: "habit_formed", target: 7, hidden: false },
-  { id: "linguist", target: 50, hidden: false },
-  { id: "lucky_shot", target: 1, hidden: false },
-  { id: "it_happens", target: 250, hidden: false },
-  { id: "the_mellow_yellow", target: 100, hidden: false },
-  { id: "green_thumb", target: 50, hidden: false },
-  { id: "scorching_hot", target: 1, hidden: false },
-  { id: "mind_reader", target: 1, hidden: false },
-  { id: "unstoppable", target: 15, hidden: false },
-  { id: "lexicon_master", target: 100, hidden: false },
-  { id: "really", target: 1000, hidden: false },
-  { id: "lukewarm", target: 500, hidden: false },
-  { id: "green_machine", target: 250, hidden: false },
-  { id: "no_backtracking", target: 1, hidden: false },
-  { id: "psychic", target: 1, hidden: false },
-  { id: "century_club", target: 30, hidden: false },
-  { id: "one_and_done", target: 1, hidden: false },
-  { id: "dictionary_incarnate", target: 250, hidden: false },
-  { id: "skill_issue", target: 5000, hidden: false },
-  { id: "close_enough", target: 2500, hidden: false },
-  { id: "flow_state", target: 1000, hidden: false },
-  { id: "so_close", target: 1, hidden: true },
-  { id: "rabbit_hole", target: 50, hidden: true },
-  { id: "night_owl", target: 1, hidden: true },
-  { id: "early_bird", target: 1, hidden: true },
-  { id: "comeback_kid", target: 1, hidden: true },
-];
 
 // Longest streak any achievement asks for; older solve days never matter.
 const STREAK_LOOKBACK_DAYS = Math.max(
