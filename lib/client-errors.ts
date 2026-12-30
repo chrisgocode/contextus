@@ -83,7 +83,6 @@ export const accountMessages = {
   ],
   "guestPrompt.dismiss": [],
   "auth.signin": [],
-  "auth.signOut": [],
   "users.setTimeZone": [],
   "users.setAppearOffline": [],
 } satisfies Record<string, readonly Rule[]>;

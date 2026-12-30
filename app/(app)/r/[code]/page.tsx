@@ -132,7 +132,7 @@ function RoomDestination({ upper }: { upper: string }) {
     case "sessionExpired":
       return (
         <Centered>
-          <p>Session expired. Signing you out…</p>
+          <p>Session expired.</p>
           <Button onClick={() => window.location.reload()}>Retry</Button>
         </Centered>
       );

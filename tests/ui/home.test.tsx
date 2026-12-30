@@ -32,9 +32,11 @@ vi.mock("@/app/(app)/r/[code]/_components/calendar-loader", () => ({
   preloadCalendar: () => {},
 }));
 vi.mock("convex/react", () => ({
-  useConvexAuth: mocks.useConvexAuth,
   useMutation: mocks.useMutation,
   useQuery: mocks.useQuery,
+}));
+vi.mock("@/lib/use-session-auth", () => ({
+  useSessionAuth: mocks.useConvexAuth,
 }));
 // Room entry is tested on its own; here each outcome maps to a screen.
 vi.mock("@/app/(app)/r/[code]/_components/room-entry", () => ({

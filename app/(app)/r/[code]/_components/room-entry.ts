@@ -1,7 +1,7 @@
 "use client";
 
 import { useAuthActions } from "@convex-dev/auth/react";
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import {
   createContext,
@@ -16,6 +16,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { appErrorData } from "@/convex/lib/errors";
 import type { ErrorContext } from "@/lib/client-errors";
 import { reportClientError, runMutation } from "@/lib/report-error";
+import { useSessionAuth } from "@/lib/use-session-auth";
 import { isCreatedRoom, takeCreatedRoom } from "./created-room";
 import { peekJoinSource, takeJoinSource } from "./join-source";
 
@@ -48,17 +49,18 @@ function toFailure(
 export type RoomEntryAuth = {
   isLoading: boolean;
   isAuthenticated: boolean;
+  sessionEnded?: boolean;
   signIn: (provider: "anonymous") => Promise<unknown>;
 };
 
 function useConvexEntryAuth(): RoomEntryAuth {
-  const { isLoading, isAuthenticated } = useConvexAuth();
+  const auth = useSessionAuth();
   const { signIn } = useAuthActions();
-  return { isLoading, isAuthenticated, signIn };
+  return { ...auth, signIn };
 }
 
 /**
- * Where Room entry reads auth from: Convex Auth, unless a test provides
+ * Where Room entry reads auth from: the viewer's session, unless a test provides
  * another hook. The hook must stay the same for the life of the tree.
  */
 export const RoomEntryAuthContext =
@@ -79,7 +81,7 @@ function useEntryAuth() {
  * mounted callers can release their controls without navigating.
  */
 export function useCreateRoom() {
-  const { isLoading, isAuthenticated, signIn } = useEntryAuth();
+  const { isLoading, isAuthenticated, sessionEnded, signIn } = useEntryAuth();
   const create = useMutation(api.rooms.create);
   const viewer = useQuery(api.users.getUser, isAuthenticated ? {} : "skip");
   const previousViewer = useRef<string | null>(null);
@@ -117,6 +119,13 @@ export function useCreateRoom() {
   }, [invalidate]);
 
   useEffect(() => {
+    // The previous viewer is gone, so drop what they started. A create from here
+    // on goes to whichever viewer the page settles on, as on first load.
+    if (sessionEnded && hadToken.current) {
+      invalidate();
+      previousViewer.current = null;
+      hadToken.current = false;
+    }
     const next: AuthReadiness = isLoading
       ? "loading"
       : isAuthenticated
@@ -136,7 +145,7 @@ export function useCreateRoom() {
       waiter.resolve(next === "tokenReady");
       return false;
     });
-  }, [isLoading, isAuthenticated, invalidate]);
+  }, [isLoading, isAuthenticated, sessionEnded, invalidate]);
 
   useEffect(() => {
     const next = viewer?._id ?? null;

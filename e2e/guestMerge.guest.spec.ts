@@ -196,3 +196,116 @@ test("a Guest who signs in with a password keeps their room and activity", async
   await test.step("the Guest's other tab stays signed in to the account", () =>
     expectSignedIn(context, [otherTab], email));
 });
+
+// A tab whose session is gone must not clear the auth cookie every tab shares:
+// its response could land after another tab signs in and sign that out (#158).
+for (const provider of ["password", "Google"]) {
+  test(`a stale Guest tab can't undo a ${provider} sign-in in another tab`, async ({
+    context,
+    page,
+    registerContext,
+  }) => {
+    const issuer = process.env.E2E_GOOGLE_ISSUER;
+    test.skip(
+      provider === "Google" && issuer === undefined,
+      "Needs E2E_GOOGLE_ISSUER",
+    );
+    // Holds anything the stale tab sends about its session until `release`.
+    let release!: () => void;
+    let onHeld!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const held = new Promise<void>((resolve) => (onHeld = resolve));
+    await page.route("**/api/auth/**", async (route) => {
+      const response = await route.fetch();
+      onHeld();
+      await released;
+      await route.fulfill({ response });
+    });
+    await createRoom(page);
+    await page.goto("/");
+    const friends = page.getByRole("button", { name: "Friends" });
+    await expect(friends).toBeVisible();
+    const guest = await clientFor(context);
+    await guest?.mutation(api.e2eCleanup.expireCurrentGuest, {});
+    await Promise.race([held, expect(friends).toBeHidden()]);
+
+    let email: string;
+    if (provider === "password") {
+      email = (await registerContext(context)).email;
+    } else {
+      email = e2eAccountEmail(test.info().parallelIndex, 0);
+      await purgeAccount(email);
+      await context.addCookies([
+        { name: "account", value: email.split("@")[0], url: issuer },
+      ]);
+      const tab = await context.newPage();
+      await tab.goto("/signin");
+      await tab.getByRole("button", { name: "Continue with Google" }).click();
+      await tab.waitForURL("/");
+      await expectSignedIn(context, [tab], email);
+    }
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+
+    const account = await clientFor(context);
+    expect((await account?.query(api.users.getUser, {}))?.email).toBe(email);
+    await page.reload();
+    await expectSignedIn(context, [page], email);
+  });
+}
+
+// Going back can replay a page from before the sign-in, with the Guest's token.
+for (const screen of ["Home", "a Room"]) {
+  test(`going back to ${screen} after signing in never looks signed out`, async ({
+    context,
+    page,
+    registerContext,
+  }) => {
+    const roomUrl = await playAsGuest(page);
+    const signedOut: string[] = [];
+    await page.exposeFunction("sawSignedOut", (text: string) =>
+      signedOut.push(text),
+    );
+    await page.addInitScript(() => {
+      const { sawSignedOut } = window as unknown as {
+        sawSignedOut: (text: string) => void;
+      };
+      const look = () => {
+        for (const control of document.querySelectorAll("a, button")) {
+          const text = control.textContent ?? "";
+          if (/^(Sign in|Join as guest)$/.test(text)) sawSignedOut(text);
+        }
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    const guest = await clientFor(context);
+    await page.goto(screen === "Home" ? "/" : roomUrl);
+    await expect(
+      screen === "Home"
+        ? page.getByRole("heading", { name: "Your active rooms" })
+        : page.getByText("house", { exact: true }).first(),
+    ).toBeVisible();
+    // A static page outside the app's layout, without a page load.
+    await page.evaluate(() =>
+      (
+        window as unknown as { next: { router: { push(url: string): void } } }
+      ).next.router.push("/how-to-play"),
+    );
+    await expect(page).toHaveURL("/how-to-play");
+
+    const { email } = await registerContext(context);
+    await expect.poll(() => guest?.query(api.users.getUser, {})).toBeNull();
+    signedOut.length = 0;
+    await page.goBack();
+
+    if (screen === "Home") await expectSignedIn(context, [page], email);
+    else
+      await expect(
+        page.getByText("house", { exact: true }).first(),
+      ).toBeVisible();
+    expect(signedOut).toEqual([]);
+    await page.goto(roomUrl);
+    await endRoom(page);
+  });
+}

@@ -14,11 +14,13 @@ const mocks = vi.hoisted(() => ({
   authenticated: true,
 }));
 
-vi.mock("convex/react", () => ({
-  useConvexAuth: () => ({
+vi.mock("@/lib/use-session-auth", () => ({
+  useSessionAuth: () => ({
     isAuthenticated: mocks.authenticated,
     isLoading: false,
   }),
+}));
+vi.mock("convex/react", () => ({
   useMutation: () => mocks.answerInvite,
   useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) =>
     getFunctionName(ref) === "users:getUser"

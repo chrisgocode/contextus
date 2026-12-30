@@ -1,9 +1,10 @@
 "use client";
 
-import { useConvexAuth, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { useEffect, useRef } from "react";
 import { api } from "@/convex/_generated/api";
 import { posthogReady } from "@/lib/posthog-client";
+import { useSessionAuth } from "@/lib/use-session-auth";
 
 type IdentityTarget =
   | { status: "waiting" }
@@ -11,7 +12,7 @@ type IdentityTarget =
   | { status: "viewer"; id: string; isGuest: boolean | undefined };
 
 export function PostHogIdentity() {
-  const { isAuthenticated, isLoading } = useConvexAuth();
+  const { isAuthenticated, isLoading } = useSessionAuth();
   const user = useQuery(api.users.getUser, isAuthenticated ? {} : "skip");
   const identified = useRef<string | null>(null);
 
