@@ -7,6 +7,7 @@ import {
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -124,9 +125,7 @@ function RoomDestination({ upper }: { upper: string }) {
         <GuestJoinPrompt
           code={entry.code}
           onGuest={entry.joinAsGuest}
-          onSignIn={() =>
-            router.push(`/signin?redirectTo=${encodeURIComponent(roomPath)}`)
-          }
+          signInHref={`/signin?redirectTo=${encodeURIComponent(roomPath)}`}
         />
       );
     case "sessionExpired":
@@ -165,13 +164,14 @@ function RoomDestination({ upper }: { upper: string }) {
 function GuestJoinPrompt({
   code,
   onGuest,
-  onSignIn,
+  signInHref,
 }: {
   code: string;
-  onGuest: () => Promise<void>;
-  onSignIn: () => void;
+  onGuest: () => Promise<boolean>;
+  signInHref: string;
 }) {
   const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 p-4 py-6 sm:p-8">
       <div className="flex flex-col gap-2">
@@ -181,24 +181,30 @@ function GuestJoinPrompt({
           Join as a guest to play now, or sign in if you want to host later.
         </p>
       </div>
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <Button
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              await onGuest();
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
+      {/* This can be on screen before its JavaScript has loaded. React keeps
+          a form's submissions until then and runs them, unlike clicks. */}
+      <form
+        className="flex flex-col gap-2 sm:flex-row"
+        action={() => {
+          if (pending.current) return;
+          pending.current = true;
+          setBusy(true);
+          // Once signed in, stay busy until the Room replaces this prompt.
+          // Another press before then would create a second Guest.
+          void onGuest().then((joined) => {
+            if (joined) return;
+            pending.current = false;
+            setBusy(false);
+          });
+        }}
+      >
+        <Button type="submit" disabled={busy}>
           {busy ? "Joining…" : "Join as guest"}
         </Button>
-        <Button variant="outline" onClick={onSignIn}>
-          Sign in
+        <Button asChild variant="outline">
+          <Link href={signInHref}>Sign in</Link>
         </Button>
-      </div>
+      </form>
     </main>
   );
 }

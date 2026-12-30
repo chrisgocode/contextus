@@ -57,12 +57,10 @@ function GameGuessInput({
   children,
 }: GuessInputProps) {
   const submit = useAction(api.guesses.submit);
-  // Only mounted once the game has loaded on the client, so reading storage
-  // here can't cause a hydration mismatch.
-  const [state, setState] = useState<GuessState>(() => ({
+  const [state, setState] = useState<GuessState>({
     phase: "editing",
-    word: loadDraft(gameId),
-  }));
+    word: "",
+  });
   const word = state.word;
   const busy = state.phase === "submitting";
   const error = state.phase === "rejected" ? state.message : null;
@@ -75,6 +73,16 @@ function GameGuessInput({
       mounted.current = false;
     };
   }, []);
+
+  // The server can render this input, so the draft has to wait until it is
+  // mounted. The input may already hold a newer word, typed before this page's
+  // JavaScript loaded, which React would clear on its next render.
+  useEffect(() => {
+    const typed = inputRef.current?.value;
+    if (typed) saveDraft(gameId, typed);
+    const word = typed || loadDraft(gameId);
+    if (word) setState({ phase: "editing", word });
+  }, [gameId]);
 
   useEffect(() => {
     if (state.phase === "editing" || state.phase === "submitting") return;

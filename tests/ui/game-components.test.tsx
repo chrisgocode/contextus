@@ -1,4 +1,5 @@
 import { getFunctionName } from "convex/server";
+import { renderToString } from "react-dom/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { appError } from "@/convex/lib/errors";
 import { GuessInput } from "@/app/(app)/r/[code]/_components/GuessInput";
@@ -70,6 +71,36 @@ describe("GuessInput", () => {
       expect(submit).toHaveBeenCalledWith({ gameId: "game", word: "apple" }),
     );
     expect(input).toHaveValue("");
+  });
+
+  it("keeps a word typed before the page's JavaScript loaded", async () => {
+    convex.useAction.mockReturnValue(vi.fn());
+    sessionStorage.setItem("guess-draft:game", "older");
+    const input = (
+      <GuessInput
+        gameId={"game" as never}
+        onAchievementsUnlocked={vi.fn()}
+        onDuplicate={vi.fn()}
+      />
+    );
+    const container = document.createElement("div");
+    document.body.append(container);
+    container.innerHTML = renderToString(input);
+    screen.getByPlaceholderText<HTMLInputElement>("Type a word…").value =
+      "newer";
+
+    const onRecoverableError = vi.fn();
+    const page = render(input, {
+      container,
+      hydrate: true,
+      onRecoverableError,
+    });
+    expect(screen.getByPlaceholderText("Type a word…")).toHaveValue("newer");
+    expect(screen.getByRole("button", { name: "Guess" })).toBeEnabled();
+    expect(sessionStorage.getItem("guess-draft:game")).toBe("newer");
+    expect(onRecoverableError).not.toHaveBeenCalled();
+    page.unmount();
+    container.remove();
   });
 
   it("keeps an unsent guess across reloads until it is submitted", async () => {

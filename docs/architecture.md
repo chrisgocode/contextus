@@ -56,6 +56,8 @@ Pure logic lives in `convex/lib/` so it can be unit tested without a database. T
 | `/signin`          | Google sign-in                                                     |
 | `/api/version`     | Current build ID. `NewVersionNotifier` uses it to prompt a refresh |
 
+A page load of `/r/[code]` carries the Room in its HTML, so it is on screen before the JavaScript has loaded. The route's layout reads it from Convex without holding up the first byte (`load-server-room.ts`): the join prompt for a signed-out visitor, or the Room, its Game and the guess log for a member. The page shows that until its live queries first answer, and never again after (`useUntilLive`). Everyone else, and any page load where Convex is slow or fails, gets the skeleton and waits for the live queries, and so do client-side navigations.
+
 ## Data model
 
 | Table                                                                 | Holds                                                                          |

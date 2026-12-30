@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { reportClientError } from "@/lib/report-error";
+import { useServerRoom } from "./server-room";
 
 // The browser's copy of a Game's guess log. The server only pushes the newest
 // row; this adds it to the copy, and loads rows it doesn't have when the page
@@ -72,7 +73,13 @@ export function useGuessLog(
 ): GuessLog | undefined {
   const convex = useConvex();
   const latest = useQuery(api.guesses.latest, { gameId });
-  const [stored, setLog] = useState(() => emptyLog(gameId, revision));
+  const server = useServerRoom();
+  const [stored, setLog] = useState(() => {
+    const empty = emptyLog(gameId, revision);
+    return server?.guesses && server.activeGame?._id === gameId
+      ? extendLog(empty, server.guesses.entries, server.guesses.players)
+      : empty;
+  });
   const log = stored.gameId === gameId ? stored : emptyLog(gameId, revision);
   const outdated = log.revision !== revision;
 
@@ -145,7 +152,6 @@ export function useGuessLog(
     };
   }, [convex, gameId, revision, missing, stuck, lastLoad]);
 
-  if (latest === undefined) return undefined;
   if (latest !== null && log.entries.size === 0) return undefined;
   return log;
 }

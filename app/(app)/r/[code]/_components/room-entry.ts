@@ -15,9 +15,11 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { appErrorData } from "@/convex/lib/errors";
 import type { ErrorContext } from "@/lib/client-errors";
+import { useUntilLive } from "@/lib/use-until-live";
 import { reportClientError, runMutation } from "@/lib/report-error";
 import { isCreatedRoom, takeCreatedRoom } from "./created-room";
 import { peekJoinSource, takeJoinSource } from "./join-source";
+import { useServerRoom } from "./server-room";
 
 // Room entry: the auth ordering behind creating and joining a Room, and what
 // the Room page should show while it happens. Pages call these hooks and
@@ -217,7 +219,9 @@ export type RoomEntry =
   | { kind: "notFound" }
   // The Room ended; the page goes home.
   | { kind: "ended" }
-  | { kind: "needsAuth"; code: string; joinAsGuest: () => Promise<void> }
+  // `joinAsGuest` resolves to whether the Guest signed in, which is before
+  // `needsAuth` ends; a failure is reported.
+  | { kind: "needsAuth"; code: string; joinAsGuest: () => Promise<boolean> }
   // Signed in, but the server no longer knows the viewer.
   | { kind: "sessionExpired" }
   | { kind: "guestLimit" }
@@ -237,8 +241,17 @@ export type RoomEntry =
  * rejoining the Room it is leaving.
  */
 export function useRoomEntry(code: string): RoomEntry {
-  const { isLoading, isAuthenticated, signIn } = useEntryAuth();
-  const data = useQuery(api.rooms.getByCode, { code });
+  const sentRoom = useServerRoom();
+  const serverRoom = sentRoom?.code === code ? sentRoom : null;
+  const { signIn, ...auth } = useEntryAuth();
+  const liveData = useQuery(api.rooms.getByCode, { code });
+  // Auth and the Room switch to live together, so the page never pairs the
+  // server's answer to one with the browser's answer to the other.
+  const { isLoading, isAuthenticated, data } = useUntilLive(
+    serverRoom === null ? undefined : { ...serverRoom, isLoading: false },
+    { ...auth, data: liveData },
+    !auth.isLoading && liveData !== undefined,
+  );
   const join = useMutation(api.rooms.join);
   const leaveMutation = useMutation(api.rooms.leave);
   const viewerUserId = data?.viewerUserId ?? null;
@@ -294,9 +307,14 @@ export function useRoomEntry(code: string): RoomEntry {
   const consumedSources = useRef(new WeakSet<object>());
   const created = destination.code === code && destination.created;
   const roomId = data != null && isMember ? data.room._id : null;
-  const activeGameResult = useQuery(
+  const liveGame = useQuery(
     api.games.getActive,
     roomId !== null ? { roomId } : "skip",
+  );
+  const activeGameResult = useUntilLive(
+    serverRoom?.activeGame,
+    liveGame,
+    liveGame !== undefined,
   );
   // A room this client just created has no game yet, so skip straight to the
   // setup calendar rather than flashing the guess list skeleton.
@@ -352,10 +370,11 @@ export function useRoomEntry(code: string): RoomEntry {
       kind: "needsAuth",
       code: data.room.code,
       joinAsGuest: async () => {
-        await runMutation(() => signIn("anonymous"), {
+        const result = await runMutation(() => signIn("anonymous"), {
           context: "room.guestJoin",
           fallback: "Could not join as guest. Try again.",
         });
+        return result.ok;
       },
     };
   }
