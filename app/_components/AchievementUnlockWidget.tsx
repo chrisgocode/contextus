@@ -3,12 +3,11 @@
 import Image, { type StaticImageData } from "next/image";
 import type { AchievementCategory } from "./achievement-metadata";
 
-type AchievementUnlockWidgetProps = {
+export type AchievementUnlockWidgetProps = {
   achievementName: string;
   category: AchievementCategory;
   categoryLabel: string;
   trophy: StaticImageData;
-  trophyAlt: string;
 };
 
 export function AchievementUnlockWidget({
@@ -16,7 +15,6 @@ export function AchievementUnlockWidget({
   category,
   categoryLabel,
   trophy,
-  trophyAlt,
 }: AchievementUnlockWidgetProps) {
   return (
     <div className="achievement-unlock-widget" data-category={category}>
@@ -26,7 +24,7 @@ export function AchievementUnlockWidget({
         <h2>{achievementName}</h2>
       </div>
       <div className="achievement-unlock-badge" aria-hidden="true">
-        <Image src={trophy} alt={trophyAlt} width={46} height={46} priority />
+        <Image src={trophy} alt="" width={46} height={46} priority />
       </div>
       <span className="sr-only">
         {categoryLabel} achievement unlocked: {achievementName}

@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { pickHeaders } from "@/lib/pick-headers";
 
 // First-party proxy for PostHog, like the Sentry /monitoring tunnel, so ad
 // blockers don't drop events. A plain rewrite would forward every request
@@ -30,32 +31,22 @@ async function proxy(request: NextRequest) {
     return new Response(null, { status: 400 });
   }
   const query = request.nextUrl.search.slice(1);
-  const headers = new Headers();
-  for (const name of REQUEST_HEADERS) {
-    const value = request.headers.get(name);
-    if (value !== null) headers.set(name, value);
-  }
   // Prefix the host rather than resolving against it: `new URL("//evil.test",
   // host)` would swap the host out.
   const upstream = await fetch(
     new URL(`${host}/${path}${query ? `?${query}` : ""}`),
     {
       method: request.method,
-      headers,
+      headers: pickHeaders(request.headers, REQUEST_HEADERS),
       body:
         request.method === "GET" || request.method === "HEAD"
           ? undefined
           : await request.arrayBuffer(),
     },
   );
-  const responseHeaders = new Headers();
-  for (const name of RESPONSE_HEADERS) {
-    const value = upstream.headers.get(name);
-    if (value !== null) responseHeaders.set(name, value);
-  }
   return new Response(upstream.body, {
     status: upstream.status,
-    headers: responseHeaders,
+    headers: pickHeaders(upstream.headers, RESPONSE_HEADERS),
   });
 }
 

@@ -781,7 +781,6 @@ function FriendSuggestions() {
               disabled={busy}
               onClick={async () => {
                 await run(
-                  "add",
                   () => sendRequest({ userId: player.id, via: "suggestion" }),
                   {
                     context: "friends.sendRequest",

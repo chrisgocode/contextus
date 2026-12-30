@@ -1,19 +1,15 @@
 "use client";
 
-import type { StaticImageData } from "next/image";
 import { useEffect, useEffectEvent } from "react";
-import { AchievementUnlockWidget } from "./AchievementUnlockWidget";
-import type { AchievementCategory } from "./achievement-metadata";
+import {
+  AchievementUnlockWidget,
+  type AchievementUnlockWidgetProps,
+} from "./AchievementUnlockWidget";
 
 export const ACHIEVEMENT_UNLOCK_DISPLAY_MS = 4200;
 
-export type AchievementUnlockQueueItem = {
+export type AchievementUnlockQueueItem = AchievementUnlockWidgetProps & {
   key: string;
-  achievementName: string;
-  category: AchievementCategory;
-  categoryLabel: string;
-  trophy: StaticImageData;
-  trophyAlt: string;
 };
 
 export function AchievementUnlockQueue({
@@ -50,7 +46,6 @@ export function AchievementUnlockQueue({
           category={current.category}
           categoryLabel={current.categoryLabel}
           trophy={current.trophy}
-          trophyAlt={current.trophyAlt}
         />
       )}
       <style>{`

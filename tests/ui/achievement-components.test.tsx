@@ -129,7 +129,6 @@ describe("AchievementUnlockQueue", () => {
             categoryLabel: bronze.label,
             key: "bullseye",
             trophy: bronze.image,
-            trophyAlt: "Bronze trophy",
           },
         ]}
         onItemDone={onItemDone}
@@ -156,7 +155,6 @@ describe("AchievementUnlockQueue", () => {
       category: "bronze" as const,
       categoryLabel: bronze.label,
       trophy: bronze.image,
-      trophyAlt: "Bronze trophy",
     };
     const done = vi.fn();
     const latestDone = vi.fn();
@@ -195,7 +193,6 @@ describe("AchievementUnlockQueue", () => {
         category: "bronze" as const,
         categoryLabel: bronze.label,
         trophy: bronze.image,
-        trophyAlt: "Bronze trophy",
       };
       const done = vi.fn();
       const view = render(
@@ -246,7 +243,6 @@ describe("AchievementUnlockQueue", () => {
             categoryLabel: bronze.label,
             key: "bullseye",
             trophy: bronze.image,
-            trophyAlt: "Bronze trophy",
           },
         ]}
         onItemDone={vi.fn()}

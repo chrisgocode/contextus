@@ -244,17 +244,14 @@ function usePendingRequestsState(
 
   // Owned clocks rearm from deadlines; repeated settlement is harmless.
   useEffect(() => {
-    const retained = [...entries].filter(
-      (entry) => entry[1].phase === "retained",
-    );
-    const timers = retained.map(([id, entry]) =>
-      setTimeout(
-        () => {
-          if (active.current === scope) dispatch({ type: "finished", id });
-        },
-        entry.phase === "retained" ? Math.max(0, entry.until - Date.now()) : 0,
-      ),
-    );
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    for (const [id, entry] of entries) {
+      if (entry.phase !== "retained") continue;
+      const finish = () => {
+        if (active.current === scope) dispatch({ type: "finished", id });
+      };
+      timers.push(setTimeout(finish, Math.max(0, entry.until - Date.now())));
+    }
     return () => timers.forEach(clearTimeout);
   }, [entries, scope]);
 
@@ -316,7 +313,7 @@ function usePendingRequestsState(
   const finish = (id: RequestId) => {
     if (active.current !== scope) return;
     inFlight.current.delete(id);
-    if (active.current === scope) dispatch({ type: "finished", id });
+    dispatch({ type: "finished", id });
   };
 
   // Report errors as usual, but only the originating view may show a toast.
@@ -422,9 +419,7 @@ function usePendingRequestsState(
       waiting: (pending ?? []).filter(
         (p) => !giving.some((entry) => entry.request._id === p._id),
       ),
-      giving: giving.sort(
-        (a, b) => a.request._creationTime - b.request._creationTime,
-      ),
+      giving,
       approve,
       deny,
       settled: (id) => {
