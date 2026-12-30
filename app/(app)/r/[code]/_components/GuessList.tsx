@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import type { Id } from "@/convex/_generated/dataModel";
 import { testIds } from "@/lib/test-ids";
 import { type GuessEntry, type GuessPlayer, useGuessLog } from "./guess-log";
@@ -119,7 +120,8 @@ export function barColor(distance: number): string {
   return "rgb(220 70 110)"; // pink/red
 }
 
-function Row({
+// Memoized, so a new Guess renders its own rows and not the whole list again.
+const Row = memo(function Row({
   g,
   player,
   highlight,
@@ -144,7 +146,10 @@ function Row({
       // current item or a selection, and these rows aren't selectable; the
       // highlight marks the latest or an already-guessed Guess.
       data-highlighted={highlight ? "true" : undefined}
-      className={`relative rounded-md overflow-hidden bg-neutral-900/60 ${
+      // Contained, so typing or a new Guess doesn't make the browser prepare
+      // every row for painting again. The ring is the row's own, so it isn't
+      // clipped.
+      className={`relative rounded-md overflow-hidden contain-content bg-neutral-900/60 ${
         highlight ? "ring-2 ring-foreground" : ""
       }`}
     >
@@ -167,4 +172,4 @@ function Row({
       </div>
     </div>
   );
-}
+});
