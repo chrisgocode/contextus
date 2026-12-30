@@ -1,5 +1,5 @@
 import { convexAuthNextjsMiddleware } from "@convex-dev/auth/nextjs/server";
-import type { NextFetchEvent, NextRequest } from "next/server";
+import { type NextFetchEvent, type NextRequest, NextResponse } from "next/server";
 
 const authMiddleware = convexAuthNextjsMiddleware(undefined, {
   cookieConfig: { maxAge: 60 * 60 * 24 * 30 },
@@ -18,10 +18,28 @@ function keepOAuthVerifier(response: Response) {
   for (const cookie of cookies) response.headers.append("set-cookie", cookie);
 }
 
+// Next answers a malformed escape like `%E0%A4%A` with a 500 in routes that
+// take a path parameter, before the route runs. Nothing has such an address, so
+// these get the bare section's not-found page instead.
+function malformedSection(pathname: string) {
+  const section = /^\/(?:user|r|ingest)(?=\/)/.exec(pathname);
+  if (section === null) return null;
+  try {
+    decodeURIComponent(pathname);
+    return null;
+  } catch {
+    return section[0];
+  }
+}
+
 export default async function proxy(
   request: NextRequest,
   event: NextFetchEvent,
 ) {
+  const section = malformedSection(request.nextUrl.pathname);
+  if (section !== null) {
+    return NextResponse.rewrite(new URL(section, request.url));
+  }
   if (request.method === "POST" && request.nextUrl.pathname === "/api/auth") {
     const body = await request
       .clone()
@@ -59,5 +77,7 @@ export const config = {
     "/((?!.*\\..*|_next|how-to-play|word-games-with-friends|games-like-contexto|opengraph-image|privacy|monitoring|ingest|api/version|api/auth/session).*)",
     "/",
     "/api/((?!version$|auth/session$).*)",
+    // Addresses the first one skips but that can hold a malformed escape.
+    "/(user|r|ingest)/(.*%.*)",
   ],
 };
