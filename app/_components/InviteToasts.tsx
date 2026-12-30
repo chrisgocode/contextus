@@ -14,6 +14,18 @@ import { InviteAnswers, useInviteAnswer } from "./FriendsPanel";
 
 type Invite = FunctionReturnType<typeof api.friends.openInvites>[number];
 
+// Invites whose toast the viewer dismissed, by toast id, with the deadline it
+// showed. Kept outside the component, which unmounts on pages outside the app.
+const dismissedDeadlines = new Map<string, number>();
+
+function rememberDismissal(id: string, deadline: number) {
+  const now = Date.now();
+  for (const [other, expiresAt] of dismissedDeadlines) {
+    if (expiresAt <= now) dismissedDeadlines.delete(other);
+  }
+  dismissedDeadlines.set(id, deadline);
+}
+
 const toastId = (invite: Pick<Invite, "_id">) => `invite-${invite._id}`;
 
 // A corner toast for each open Invite, on every page. Dismissing one only
@@ -63,7 +75,13 @@ export function InviteToasts() {
       let entry = entries.get(id);
       // A renewed deadline is a new delivery, even after dismissal.
       if (entry?.deadline !== invite.expiresAt) {
-        entry = { deadline: invite.expiresAt, kind: "unseen" };
+        entry = {
+          deadline: invite.expiresAt,
+          kind:
+            dismissedDeadlines.get(id) === invite.expiresAt
+              ? "dismissed"
+              : "unseen",
+        };
         entries.set(id, entry);
       }
       const version = entry;
@@ -71,6 +89,7 @@ export function InviteToasts() {
       const dismiss = (kind: "dismissed" | "expired") => {
         if (!current()) return;
         version.kind = kind;
+        if (kind === "dismissed") rememberDismissal(id, version.deadline);
         lazyToast((toast) => {
           if (entries.get(id) === version) toast.dismiss(id);
         });
@@ -108,7 +127,9 @@ export function InviteToasts() {
               duration: remaining,
               position: "bottom-right",
               onDismiss: () => {
-                if (current()) version.kind = "dismissed";
+                if (!current()) return;
+                version.kind = "dismissed";
+                rememberDismissal(id, version.deadline);
               },
               onAutoClose: () => {
                 if (current()) version.kind = "expired";

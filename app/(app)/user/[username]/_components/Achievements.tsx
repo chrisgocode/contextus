@@ -145,7 +145,7 @@ export function Achievements({
                         (state.progress.current / state.progress.target) * 100,
                       ),
                     )
-                  : 0;
+                  : null;
 
               return (
                 <AchievementCard

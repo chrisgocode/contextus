@@ -58,7 +58,7 @@ test("a guest wins a game and keeps the win on their profile", async ({
     if (!user?.username) throw new Error("Guest has no username");
 
     await guest.goto(`/user/${user.username}`);
-    await expect(guest.getByText("1 Games")).toBeVisible();
+    await expect(guest.getByText("1 Game", { exact: true })).toBeVisible();
     await expect(
       guest.getByRole("progressbar", { name: "Bullseye progress 100%" }),
     ).toBeVisible();

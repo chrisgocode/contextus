@@ -23,7 +23,8 @@ export function AchievementCard({
   image: StaticImageData;
   isMasked: boolean;
   isUnlocked: boolean;
-  progressValue: number;
+  // Null when the server withholds it, as on someone else's profile.
+  progressValue: number | null;
   unlockedAt: number | null;
 }) {
   const progressId = `achievement-progress-${achievement.id}`;
@@ -86,19 +87,21 @@ export function AchievementCard({
           </div>
         </div>
 
-        <div>
-          <Field className="relative w-full">
-            <span id={progressLabelId} className="sr-only">
-              {achievement.name} progress {progressValue}%
-            </span>
-            <ProgressLabel
-              id={progressId}
-              value={progressValue}
-              aria-labelledby={progressLabelId}
-              aria-valuetext={`${progressValue}% complete`}
-            />
-          </Field>
-        </div>
+        {progressValue !== null && (
+          <div>
+            <Field className="relative w-full">
+              <span id={progressLabelId} className="sr-only">
+                {name} progress {progressValue}%
+              </span>
+              <ProgressLabel
+                id={progressId}
+                value={progressValue}
+                aria-labelledby={progressLabelId}
+                aria-valuetext={`${progressValue}% complete`}
+              />
+            </Field>
+          </div>
+        )}
       </div>
     </article>
   );

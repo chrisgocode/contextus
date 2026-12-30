@@ -71,9 +71,11 @@ describe("Achievements", () => {
       "true",
     );
     expect(screen.getByText("Bullseye")).toBeVisible();
-    expect(
-      screen.getByRole("progressbar", { name: "Bullseye progress 100%" }),
-    ).toHaveAttribute("aria-valuetext", "100% complete");
+    const progress = screen.getByRole("progressbar", {
+      name: "Bullseye progress 100%",
+    });
+    expect(progress).toHaveAttribute("aria-valuetext", "100% complete");
+    expect(progress).toHaveAttribute("aria-valuenow", "100");
 
     await user.click(screen.getByRole("tab", { name: "Hidden0" }));
     expect(screen.getAllByText("Hidden Achievement").length).toBeGreaterThan(0);
@@ -81,6 +83,34 @@ describe("Achievements", () => {
       screen.getAllByText("Unlock this achievement to reveal its details.")
         .length,
     ).toBeGreaterThan(0);
+    expect(screen.getByText("Hidden Achievement progress 0%")).toBeVisible();
+    expect(screen.queryByText(/So Close/)).toBeNull();
+  });
+
+  it("leaves out progress the server withholds instead of showing 0%", () => {
+    render(
+      <Achievements
+        achievementState={{
+          achievements: [
+            {
+              achievementId: "bullseye",
+              hidden: false,
+              masked: false,
+              progress: null,
+              target: 1,
+              unlocked: false,
+              unlockedAt: null,
+            },
+          ],
+          isCurrentUser: false,
+          unlockedCount: 0,
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Bullseye")).toBeVisible();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.queryByText("0%")).toBeNull();
   });
 });
 
@@ -235,4 +265,10 @@ it("summarizes profile activity for the current year", () => {
   render(<ActivityGraph days={[{ count: 2, date: today, level: 2 }]} />);
   expect(screen.getByText("Activity")).toBeVisible();
   expect(screen.getByText("2 Games")).toBeVisible();
+});
+
+it("uses the singular for a single game", () => {
+  const today = new Date().toISOString().slice(0, 10);
+  render(<ActivityGraph days={[{ count: 1, date: today, level: 1 }]} />);
+  expect(screen.getByText("1 Game")).toBeVisible();
 });

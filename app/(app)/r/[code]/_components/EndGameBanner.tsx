@@ -46,6 +46,7 @@ export function EndGameBanner({
     };
   const guessCount = real;
   const hintCount = count - real;
+  const guessNoun = guessCount === 1 ? "guess" : "guesses";
 
   if (status === "given_up") {
     return (
@@ -69,12 +70,12 @@ export function EndGameBanner({
         <p className="text-lg">
           {hintCount > 0 ? (
             <>
-              You got it in <strong>{guessCount}</strong> guesses and{" "}
-              <strong>{hintCount}</strong> hints.
+              You got it in <strong>{guessCount}</strong> {guessNoun} and{" "}
+              <strong>{hintCount}</strong> {hintCount === 1 ? "hint" : "hints"}.
             </>
           ) : (
             <>
-              You got it in <strong>{guessCount}</strong> guesses.
+              You got it in <strong>{guessCount}</strong> {guessNoun}.
             </>
           )}
         </p>
