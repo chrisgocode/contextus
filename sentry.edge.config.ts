@@ -11,8 +11,10 @@ Sentry.init({
   enabled: sentryEnabled,
   environment: sentryEnvironment,
 
-  // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
-  tracesSampleRate: 1,
+  // Trace 10% of requests, the same rate as the browser (lib/sentry-client.ts).
+  // A request that continues a browser trace keeps that trace's sampling
+  // decision instead. Errors are always sent; this rate doesn't apply to them.
+  tracesSampleRate: 0.1,
 
   // Send user PII (IP address, request headers, and so on) like
   // `sendDefaultPii: true`, except cookies: those are the Convex Auth session
