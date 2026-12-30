@@ -11,7 +11,7 @@ const RANDOM_ATTEMPTS = 128;
 
 type UserMutationCtx = Pick<MutationCtx, "db">;
 
-export type NormalizedUsername = {
+type NormalizedUsername = {
   username: string;
   displayUsername: string;
 };

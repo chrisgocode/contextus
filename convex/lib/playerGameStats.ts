@@ -3,9 +3,19 @@
 // `gamePlayerStats` row marks them as a participant from their first Guess and
 // receives the numbers when they move to another Game or their account merges.
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 
 type DbCtx = Pick<MutationCtx, "db">;
+
+export async function findAchievementStats(
+  ctx: Pick<QueryCtx, "db">,
+  userId: Id<"users">,
+) {
+  return await ctx.db
+    .query("userAchievementStats")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .unique();
+}
 
 export async function findPlayerStats(
   ctx: DbCtx,
@@ -37,10 +47,7 @@ export async function settleCurrentGame(
   ctx: DbCtx,
   userId: Id<"users">,
 ): Promise<void> {
-  const row = await ctx.db
-    .query("userAchievementStats")
-    .withIndex("by_user", (q) => q.eq("userId", userId))
-    .unique();
+  const row = await findAchievementStats(ctx, userId);
   if (row?.currentGame === undefined) return;
   await storeCurrentGame(ctx, row);
   await ctx.db.patch("userAchievementStats", row._id, {
