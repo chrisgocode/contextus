@@ -104,7 +104,7 @@ origin. It was flaky under parallel runs for two reasons, and the final mock
   it signed the new account out. Google shows a page first, which unloads the
   app page before the callback runs. The mock now serves a small login page
   at `/authorize` where the test types an account, and resubmits the request
-  with it. The page's form carries the identity, so the cookie is gone.
+  with it.
 
 `beforeTokenSigning` sets `sub`, `email`, `email_verified` and `name`. Setting
 `email_verified: true` matters, because Convex Auth links a new OAuth account
@@ -157,11 +157,9 @@ Limits:
 - The mock must run on the same machine as the Convex backend, which is true
   for the local backend but not for a cloud dev deployment. The spec is
   skipped when `E2E_GOOGLE_ISSUER` is unset.
-- The sign-out race above is a real app bug, not just a test artifact. A
-  Guest with another tab open, or a Google sign-in that redirects back
-  without showing a page, can have a stale Guest tab sign the new account
-  out. The test avoids it the way real Google usually does; the app still
-  needs a fix.
+- The sign-out race above was a real app bug, not just a test artifact. #147
+  fixed it: the proxy signs a stale session out only while the shared cookie
+  still holds that session.
 
 [oms]: https://github.com/axa-group/oauth2-mock-server
 [navikt]: https://github.com/navikt/mock-oauth2-server

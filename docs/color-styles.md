@@ -28,28 +28,9 @@ and game-result/error colors stay intact.
   changes. Slack syncs across devices; this implementation saves the choice locally
   in the browser.
 
-## Behavior and validation
+## Behavior
 
 The root document restores a validated preset before rendering page content.
 CSS variables recolor existing components without new dependencies or backend
 changes. A failed storage write still applies the choice for the current page and
 shows that it could not be saved. Clearing site data restores Classic.
-
-Playwright coverage in `e2e/appearance.guest.spec.ts` checks all six options,
-visible page/button colors, navigation, reloads, keyboard selection, resetting to
-Classic, and storage-write failure. Both desktop and Pixel 7 runs passed (four
-tests). Typecheck, lint, and changed-file formatting passed.
-
-## Screenshots and demo
-
-Captured from the running app at 1280×800 and 390×844. The video cycles through
-presets, reloads to demonstrate persistence, and restores Classic.
-
-- [Classic](https://utfs.io/f/QXdPbNz3CXbYP5hwI6FV0o6lbKNxuEynIpcAkjRFt32f4imG)
-- [Midnight](https://utfs.io/f/QXdPbNz3CXbYNktuMNlldA2yrqXx4Mn3e15UwSIsDTR9ZNom)
-- [Forest](https://utfs.io/f/QXdPbNz3CXbYZvjCIVETu4HNcpbrWLfCSUFJhAqVK0ioaXy3)
-- [Plum](https://utfs.io/f/QXdPbNz3CXbYCih9EJpixGdbA78g6FREVzYOSyQ2XIhTjnuc)
-- [Espresso](https://utfs.io/f/QXdPbNz3CXbYdCe1qLXMNBrEz5RXiPucA7fHLjDYaG4l83os)
-- [Slate](https://utfs.io/f/QXdPbNz3CXbYwW8Y6AHgek2cAjl5pGP6O7z8b0yV4MWavh9d)
-- [Mobile](https://utfs.io/f/QXdPbNz3CXbY3R9fhzBWeEtINV0v4grAwi52upPQkLYza7cl)
-- [Color Styles](https://utfs.io/f/QXdPbNz3CXbY9j3MFvg1UoH0vEMaRxB7t8TsQf5uwLgNJOZC)
