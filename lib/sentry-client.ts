@@ -45,7 +45,15 @@ function importAndInit(): Promise<Sentry> {
 
       // Replay is added after init (see below) so rrweb stays out of the
       // bundle.
-      integrations: [],
+      integrations: [
+        // Replaces the SDK's default instance. Every visible tab polls this
+        // URL each minute (see lib/new-version.ts), and a span for each poll
+        // would mean another post to /monitoring.
+        Sentry.browserTracingIntegration({
+          shouldCreateSpanForRequest: (url) =>
+            url.split("?")[0] !== "/api/version",
+        }),
+      ],
 
       // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
       tracesSampleRate: 0.1,
