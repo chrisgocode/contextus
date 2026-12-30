@@ -1,6 +1,7 @@
 import { getFunctionName } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import Home from "@/app/(app)/(home)/page";
+import { captureException } from "@/lib/sentry-client";
 import { act, fireEvent, render, screen, waitFor } from "./test-utils";
 
 const mocks = vi.hoisted(() => ({
@@ -71,3 +72,18 @@ it.each(["viewer", "sign-out", "auth-wait"])(
     expect(screen.queryByRole("alert")).toBeNull();
   },
 );
+
+it("says so when Guest sign-ups are rate limited", async () => {
+  mocks.authenticated = false;
+  // Convex Auth's result for a sign-in that returned no tokens.
+  mocks.signIn.mockResolvedValue({ signingIn: false });
+  render(<Home />);
+  fireEvent.click(screen.getByRole("button", { name: "Create room" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Too many requests. Wait a moment and try again.",
+  );
+  expect(captureException).not.toHaveBeenCalled();
+  expect(mocks.create).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Create room" })).toBeEnabled();
+});

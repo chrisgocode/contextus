@@ -344,7 +344,7 @@ describe("RoomPage", () => {
   });
 
   it("lets a signed-out visitor join as a guest or sign in", async () => {
-    const joinAsGuest = vi.fn().mockResolvedValue(undefined);
+    const joinAsGuest = vi.fn().mockResolvedValue(true);
     entry = { kind: "needsAuth", code: "ABCDEF", joinAsGuest };
     const user = userEvent.setup();
     await renderRoom();
@@ -353,9 +353,23 @@ describe("RoomPage", () => {
       await screen.findByRole("button", { name: "Join as guest" }),
     );
     expect(joinAsGuest).toHaveBeenCalledTimes(1);
+    // Signed in, but the client isn't authenticated yet.
+    expect(screen.getByRole("button", { name: "Joining…" })).toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     expect(mocks.push).toHaveBeenCalledWith("/signin?redirectTo=%2Fr%2FABCDEF");
+  });
+
+  it("lets a visitor try again after joining as a guest fails", async () => {
+    const joinAsGuest = vi.fn().mockResolvedValue(false);
+    entry = { kind: "needsAuth", code: "ABCDEF", joinAsGuest };
+    const user = userEvent.setup();
+    await renderRoom();
+
+    const join = await screen.findByRole("button", { name: "Join as guest" });
+    await user.click(join);
+    await user.click(join);
+    expect(joinAsGuest).toHaveBeenCalledTimes(2);
   });
 
   it("tells a viewer whose session expired", async () => {

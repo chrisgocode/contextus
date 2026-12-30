@@ -168,7 +168,7 @@ function GuestJoinPrompt({
   onSignIn,
 }: {
   code: string;
-  onGuest: () => Promise<void>;
+  onGuest: () => Promise<boolean>;
   onSignIn: () => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -186,11 +186,9 @@ function GuestJoinPrompt({
           disabled={busy}
           onClick={async () => {
             setBusy(true);
-            try {
-              await onGuest();
-            } finally {
-              setBusy(false);
-            }
+            // Once signed in, stay busy until the Room replaces this prompt.
+            // Another click before then would create a second Guest.
+            if (!(await onGuest())) setBusy(false);
           }}
         >
           {busy ? "Joining…" : "Join as guest"}

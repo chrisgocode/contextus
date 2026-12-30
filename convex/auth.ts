@@ -1,9 +1,14 @@
-import { Anonymous } from "@convex-dev/auth/providers/Anonymous";
+import { ConvexCredentials } from "@convex-dev/auth/providers/ConvexCredentials";
 import { Password } from "@convex-dev/auth/providers/Password";
-import { convexAuth, getAuthSessionId } from "@convex-dev/auth/server";
+import {
+  convexAuth,
+  createAccount,
+  getAuthSessionId,
+} from "@convex-dev/auth/server";
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
+import type { DataModel, Id } from "./_generated/dataModel";
 import { env, internalMutation, type MutationCtx } from "./_generated/server";
+import { appErrorData } from "./lib/errors";
 import {
   E2E_GUEST_LIFETIME_MS,
   GUEST_LIFETIME_MS,
@@ -12,6 +17,38 @@ import { startGuestMerge } from "./lib/guestMerge";
 import { callbackSignature, googleProvider } from "./lib/previewGoogle";
 import { enforceRateLimit } from "./lib/rateLimits";
 import { ensureUserHasUsername } from "./lib/usernames";
+
+// Convex Auth's Anonymous provider, except that a client can ask to be told
+// about the Guest sign-up limit with `limitAsNull`. The sign-in then resolves
+// without tokens. Convex Auth's Next.js proxy forwards only an error's text,
+// which production redacts, so the browser can't recognise the thrown limit.
+// Tabs from before this don't ask, and still get the error.
+const guestProvider = ConvexCredentials<DataModel>({
+  id: "anonymous",
+  authorize: async (params, ctx) => {
+    try {
+      const { user } = await createAccount<DataModel>(ctx, {
+        provider: "anonymous",
+        account: { id: crypto.randomUUID() },
+        profile: {
+          isAnonymous: true,
+          guestExpiresAt:
+            Date.now() +
+            (env.E2E_TEST === "1" ? E2E_GUEST_LIFETIME_MS : GUEST_LIFETIME_MS),
+        },
+      });
+      return { userId: user._id };
+    } catch (error) {
+      if (
+        params.limitAsNull === true &&
+        appErrorData(error)?.code === "rateLimited"
+      ) {
+        return null;
+      }
+      throw error;
+    }
+  },
+});
 
 const {
   auth,
@@ -22,14 +59,7 @@ const {
 } = convexAuth({
   providers: [
     googleProvider(env),
-    Anonymous({
-      profile: () => ({
-        isAnonymous: true,
-        guestExpiresAt:
-          Date.now() +
-          (env.E2E_TEST === "1" ? E2E_GUEST_LIFETIME_MS : GUEST_LIFETIME_MS),
-      }),
-    }),
+    guestProvider,
     ...(env.E2E_TEST === "1" ? [Password] : []),
   ],
   callbacks: {
@@ -88,7 +118,7 @@ export const store = internalMutation({
       }
       return await convexAuthHandler(ctx, fnArgs);
     }
-    // The Anonymous provider creates a Guest on every call, so cap how fast.
+    // The anonymous provider creates a Guest on every call, so cap how fast.
     if (
       args.type === "createAccountFromCredentials" &&
       args.provider === "anonymous"
