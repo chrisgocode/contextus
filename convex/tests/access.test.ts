@@ -1,5 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { Id } from "../_generated/dataModel";
+import type { MutationCtx } from "../_generated/server";
 import {
   requireHostByGame,
   requireHostByRoom,
@@ -209,5 +210,67 @@ describe("host checks require a current membership", () => {
         requireHostByGame(ctx, { gameId: s.gameId }),
       ),
     ).rejects.toMatchObject({ data: { code: "hostOnly" } });
+  });
+});
+
+describe("order of checks", () => {
+  test("signed out is reported before a missing Game or Room", async () => {
+    const s = await seedRoomWithGame();
+    await s.t.run(async (ctx) => {
+      await ctx.db.delete("games", s.gameId);
+      await ctx.db.delete("rooms", s.roomId);
+    });
+    const signedOut = { data: { code: "notAuthenticated" } };
+    await expect(
+      s.t.run((ctx) => requireMemberByGame(ctx, { gameId: s.gameId })),
+    ).rejects.toMatchObject(signedOut);
+    await expect(
+      s.t.run((ctx) => requireHostByRoom(ctx, { roomId: s.roomId })),
+    ).rejects.toMatchObject(signedOut);
+  });
+
+  test("a missing Room is reported before a missing membership", async () => {
+    const s = await seedRoomWithGame();
+    await s.t.run((ctx) => ctx.db.delete("rooms", s.roomId));
+    const outsider = asUser(s.t, s.outsider);
+    await expect(
+      outsider.run((ctx) => requireMemberByGame(ctx, { gameId: s.gameId })),
+    ).rejects.toMatchObject({ data: { code: "roomNotFound" } });
+    await expect(
+      outsider.run((ctx) => tryMemberByRoom(ctx, { roomId: s.roomId })),
+    ).resolves.toBeNull();
+  });
+});
+
+describe("reads that don't wait for the session", () => {
+  // The tables `check` starts reading before it first waits for anything, and
+  // so before the session can have come back.
+  async function readsBeforeWaiting(
+    ctx: MutationCtx,
+    check: () => Promise<unknown>,
+  ) {
+    const get = vi.spyOn(ctx.db, "get");
+    const checked = check();
+    const started = get.mock.calls.map(([table]) => String(table));
+    await checked;
+    return started;
+  }
+
+  test("the Game", async () => {
+    const s = await seedRoomWithGame();
+    const started = await asUser(s.t, s.member).run((ctx) =>
+      readsBeforeWaiting(ctx, () =>
+        requireMemberByGame(ctx, { gameId: s.gameId }),
+      ),
+    );
+    expect(started).toEqual(["games"]);
+  });
+
+  test("the Room", async () => {
+    const s = await seedRoomWithGame();
+    const started = await asUser(s.t, s.member).run((ctx) =>
+      readsBeforeWaiting(ctx, () => tryMemberByRoom(ctx, { roomId: s.roomId })),
+    );
+    expect(started).toEqual(["rooms"]);
   });
 });

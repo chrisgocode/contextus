@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import { rateLimits } from "../lib/rateLimits";
 import { MAX_WORD_LENGTH } from "../turns";
+import { findCachedDistance } from "../wordOracle";
 import {
   asUser,
   fakeWordOracle,
@@ -478,6 +479,40 @@ test("submit: canonicalized input after canonical already guessed is cached", as
   });
   expect(second).toMatchObject({ lemma: "dog", alreadyGuessed: true });
   expect(oracle.distance).toHaveBeenCalledTimes(2);
+});
+
+// A hint can cache the distance of a word that was unknown when it was guessed.
+test("submit: a cached distance wins over an unknown-word entry", async () => {
+  const t = setupTest();
+  const oracle = fakeWordOracle({});
+  const { host, gameId } = await startedGame(t);
+  await t.run(async (ctx) => {
+    await ctx.db.insert("unknownWords", {
+      contextoGameId: 1336,
+      word: "apple",
+      error: "I'm sorry, I don't know this word",
+    });
+    await ctx.db.insert("wordDistances", {
+      contextoGameId: 1336,
+      lemma: "apple",
+      distance: 5,
+    });
+  });
+  await expect(
+    asUser(t, host).action(api.guesses.submit, { gameId, word: "apple" }),
+  ).resolves.toMatchObject({ lemma: "apple", distance: 5 });
+  expect(oracle.distance).not.toHaveBeenCalled();
+});
+
+test("both word caches are read at the same time", async () => {
+  await setupTest().run(async (ctx) => {
+    const query = vi.spyOn(ctx.db, "query");
+    const lookup = findCachedDistance(ctx, 1336, "apple");
+    // Checked before awaiting anything, so neither read has come back yet.
+    const started = query.mock.calls.map(([table]) => table);
+    await expect(lookup).resolves.toBeNull();
+    expect(started).toEqual(["wordDistances", "unknownWords"]);
+  });
 });
 
 test("submit: legacy cache rows without canonical lemma are served", async () => {
