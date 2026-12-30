@@ -1,12 +1,8 @@
+import {
+  achievementDefinitions,
+  type CounterRuleId,
+} from "./achievementDefinitions";
 import type { AchievementId, GamePlayerStats } from "./achievements";
-
-export type CounterRuleId =
-  | "redGuesses"
-  | "yellowGuesses"
-  | "greenGuesses"
-  | "uniqueSolves"
-  | "gameRealGuesses"
-  | "streakDays";
 
 type CounterAchievementRule = {
   counterId: CounterRuleId;
@@ -14,58 +10,12 @@ type CounterAchievementRule = {
   threshold: number;
 };
 
-export const counterAchievementRules = [
-  { counterId: "redGuesses", achievementId: "youll_get_there", threshold: 1 },
-  { counterId: "redGuesses", achievementId: "it_happens", threshold: 250 },
-  { counterId: "redGuesses", achievementId: "really", threshold: 1000 },
-  { counterId: "redGuesses", achievementId: "skill_issue", threshold: 5000 },
-  {
-    counterId: "yellowGuesses",
-    achievementId: "getting_warmer",
-    threshold: 1,
-  },
-  {
-    counterId: "yellowGuesses",
-    achievementId: "the_mellow_yellow",
-    threshold: 100,
-  },
-  { counterId: "yellowGuesses", achievementId: "lukewarm", threshold: 500 },
-  {
-    counterId: "yellowGuesses",
-    achievementId: "close_enough",
-    threshold: 2500,
-  },
-  {
-    counterId: "greenGuesses",
-    achievementId: "hot_on_the_trail",
-    threshold: 1,
-  },
-  { counterId: "greenGuesses", achievementId: "green_thumb", threshold: 50 },
-  {
-    counterId: "greenGuesses",
-    achievementId: "green_machine",
-    threshold: 250,
-  },
-  { counterId: "greenGuesses", achievementId: "flow_state", threshold: 1000 },
-  { counterId: "uniqueSolves", achievementId: "bullseye", threshold: 1 },
-  { counterId: "uniqueSolves", achievementId: "word_explorer", threshold: 10 },
-  { counterId: "uniqueSolves", achievementId: "linguist", threshold: 50 },
-  {
-    counterId: "uniqueSolves",
-    achievementId: "lexicon_master",
-    threshold: 100,
-  },
-  {
-    counterId: "uniqueSolves",
-    achievementId: "dictionary_incarnate",
-    threshold: 250,
-  },
-  { counterId: "gameRealGuesses", achievementId: "rabbit_hole", threshold: 50 },
-  { counterId: "streakDays", achievementId: "on_a_roll", threshold: 3 },
-  { counterId: "streakDays", achievementId: "habit_formed", threshold: 7 },
-  { counterId: "streakDays", achievementId: "unstoppable", threshold: 15 },
-  { counterId: "streakDays", achievementId: "century_club", threshold: 30 },
-] satisfies CounterAchievementRule[];
+export const counterAchievementRules: CounterAchievementRule[] =
+  achievementDefinitions.flatMap(({ id, target, counter }) =>
+    counter === undefined
+      ? []
+      : [{ counterId: counter, achievementId: id, threshold: target }],
+  );
 
 export type EventRuleContext = {
   distance: number;
