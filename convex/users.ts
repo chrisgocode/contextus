@@ -62,8 +62,8 @@ export const getUser = query({
 });
 
 // The session in the caller's access token once it no longer signs them in,
-// so the client can sign out exactly that session and not whichever one the
-// shared auth cookie holds by then.
+// so the client can treat them as signed out. Their token outlives a deleted
+// session by up to an hour.
 export const staleSession = query({
   args: {},
   returns: v.union(v.string(), v.null()),

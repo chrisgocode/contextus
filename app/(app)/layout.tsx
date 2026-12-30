@@ -3,7 +3,6 @@ import { preconnect } from "react-dom";
 import ConvexClientProvider from "@/components/ConvexClientProvider";
 import { AppPresence } from "@/app/_components/AppPresence";
 import { InviteToasts } from "@/app/_components/InviteToasts";
-import { StaleSessionSignOut } from "@/app/_components/StaleSessionSignOut";
 import { TimeZoneSync } from "@/app/_components/TimeZoneSync";
 
 // Routes that use Convex or auth live under this group. The server provider
@@ -25,7 +24,6 @@ export default function AppLayout({
         {children}
         <TimeZoneSync />
         <AppPresence />
-        <StaleSessionSignOut />
         <InviteToasts />
       </ConvexClientProvider>
     </ConvexAuthNextjsServerProvider>

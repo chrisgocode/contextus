@@ -196,3 +196,60 @@ test("a Guest who signs in with a password keeps their room and activity", async
   await test.step("the Guest's other tab stays signed in to the account", () =>
     expectSignedIn(context, [otherTab], email));
 });
+
+// A tab whose session is gone must not clear the auth cookie every tab shares:
+// its response could land after another tab signs in and sign that out (#158).
+for (const provider of ["password", "Google"]) {
+  test(`a stale Guest tab can't undo a ${provider} sign-in in another tab`, async ({
+    context,
+    page,
+    registerContext,
+  }) => {
+    const issuer = process.env.E2E_GOOGLE_ISSUER;
+    test.skip(
+      provider === "Google" && issuer === undefined,
+      "Needs E2E_GOOGLE_ISSUER",
+    );
+    // Holds anything the stale tab sends about its session until `release`.
+    let release!: () => void;
+    let onHeld!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const held = new Promise<void>((resolve) => (onHeld = resolve));
+    await page.route("**/api/auth/**", async (route) => {
+      const response = await route.fetch();
+      onHeld();
+      await released;
+      await route.fulfill({ response });
+    });
+    await createRoom(page);
+    await page.goto("/");
+    const friends = page.getByRole("button", { name: "Friends" });
+    await expect(friends).toBeVisible();
+    const guest = await clientFor(context);
+    await guest?.mutation(api.e2eCleanup.expireCurrentGuest, {});
+    await Promise.race([held, expect(friends).toBeHidden()]);
+
+    let email: string;
+    if (provider === "password") {
+      email = (await registerContext(context)).email;
+    } else {
+      email = e2eAccountEmail(test.info().parallelIndex, 0);
+      await purgeAccount(email);
+      await context.addCookies([
+        { name: "account", value: email.split("@")[0], url: issuer },
+      ]);
+      const tab = await context.newPage();
+      await tab.goto("/signin");
+      await tab.getByRole("button", { name: "Continue with Google" }).click();
+      await tab.waitForURL("/");
+      await expect(tab.getByRole("button", { name: "Profile" })).toBeVisible();
+    }
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+
+    const account = await clientFor(context);
+    expect((await account?.query(api.users.getUser, {}))?.email).toBe(email);
+    await page.reload();
+    await expectSignedIn(context, [page], email);
+  });
+}

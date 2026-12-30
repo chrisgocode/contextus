@@ -1,14 +1,15 @@
 "use client";
 
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { useEffect } from "react";
 import { api } from "@/convex/_generated/api";
 import { reportClientError } from "@/lib/report-error";
+import { useSessionAuth } from "@/lib/use-session-auth";
 
 // Keeps the signed-in user's time zone current, so local-time achievements
 // (streaks, Night Owl, Early Bird) use the player's own calendar day.
 export function TimeZoneSync() {
-  const { isAuthenticated } = useConvexAuth();
+  const { isAuthenticated } = useSessionAuth();
   const currentUser = useQuery(
     api.users.getUser,
     isAuthenticated ? {} : "skip",

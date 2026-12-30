@@ -1,6 +1,6 @@
 "use client";
 
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -36,6 +36,7 @@ import { MAX_INVITES_AT_ONCE } from "@/convex/lib/inviteLimits";
 import { roomPath } from "@/lib/room-code";
 import { runMutation } from "@/lib/report-error";
 import { testIds } from "@/lib/test-ids";
+import { useSessionAuth } from "@/lib/use-session-auth";
 import { cn } from "@/lib/utils";
 import { preloadCalendar } from "../r/[code]/_components/calendar-loader";
 import { markRoomCreated } from "../r/[code]/_components/created-room";
@@ -47,7 +48,7 @@ import {
 } from "../r/[code]/_components/room-entry";
 
 export default function Home() {
-  const { isAuthenticated, isLoading } = useConvexAuth();
+  const { isAuthenticated, isLoading } = useSessionAuth();
   const router = useRouter();
   const [openingRoom, setOpeningRoom] = useState<OpeningRoom>(false);
   const currentUser = useQuery(

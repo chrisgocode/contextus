@@ -362,7 +362,7 @@ describe("RoomPage", () => {
     entry = { kind: "sessionExpired" };
     await renderRoom();
 
-    expect(screen.getByText("Session expired. Signing you out…")).toBeVisible();
+    expect(screen.getByText("Session expired.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
   });
 

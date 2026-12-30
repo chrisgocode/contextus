@@ -10,6 +10,9 @@ const convex = vi.hoisted(() => ({
 }));
 
 vi.mock("convex/react", () => convex);
+vi.mock("@/lib/use-session-auth", () => ({
+  useSessionAuth: convex.useConvexAuth,
+}));
 vi.mock("@/lib/report-error", () => ({ reportClientError: vi.fn() }));
 
 const deviceTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
