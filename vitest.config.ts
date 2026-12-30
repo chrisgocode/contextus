@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
@@ -11,6 +12,10 @@ export default defineConfig({
     // Test files share workers instead of paying environment and dependency
     // setup per file, so every file must leave global state as it found it.
     isolate: false,
+    // Each worker loads its own copy of the environment and dependencies, so
+    // past four they add CPU and memory but save no time. Machines with five
+    // or fewer cores, such as CI runners, keep Vitest's default.
+    maxWorkers: availableParallelism() > 5 ? 4 : undefined,
     restoreMocks: true,
     unstubEnvs: true,
     unstubGlobals: true,
