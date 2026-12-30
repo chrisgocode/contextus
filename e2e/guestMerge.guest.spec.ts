@@ -104,7 +104,7 @@ async function expectSignedIn(
   email: string,
 ) {
   for (const tab of tabs) {
-    await expect(tab.getByRole("button", { name: "Profile" })).toBeVisible();
+    await expect(tab.getByRole("link", { name: "Profile" })).toBeVisible();
   }
   const account = await clientFor(context);
   expect((await account?.query(api.users.getUser, {}))?.email).toBe(email);

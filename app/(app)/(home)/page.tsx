@@ -45,19 +45,16 @@ import {
   type EntryFailure,
   useCreateRoom,
 } from "../r/[code]/_components/room-entry";
+import { AccountControl } from "./_components/AccountControl";
 
 export default function Home() {
   const { isAuthenticated, isLoading } = useConvexAuth();
-  const router = useRouter();
   const [openingRoom, setOpeningRoom] = useState<OpeningRoom>(false);
   const currentUser = useQuery(
     api.users.getUser,
     isAuthenticated ? {} : "skip",
   );
   const isRegistered = isAuthenticated && currentUser?.isAnonymous === false;
-  // Signed-out visitors and guests need a way back to their account.
-  const canSignIn =
-    !isLoading && (!isAuthenticated || currentUser?.isAnonymous === true);
 
   const header = (
     <header className="flex flex-wrap items-center justify-between gap-3">
@@ -65,22 +62,11 @@ export default function Home() {
       <div className="flex items-center gap-2">
         <AppearancePicker />
         {isAuthenticated && <FriendsPanel />}
-        {isRegistered ? (
-          <Button
-            variant="outline"
-            onClick={() => {
-              if (currentUser?.username)
-                router.push(`/user/${currentUser.username}`);
-            }}
-            disabled={!currentUser?.username}
-          >
-            Profile
-          </Button>
-        ) : canSignIn ? (
-          <Button asChild variant="outline">
-            <Link href="/signin">Sign in</Link>
-          </Button>
-        ) : null}
+        <AccountControl
+          isLoading={isLoading}
+          isAuthenticated={isAuthenticated}
+          user={currentUser}
+        />
       </div>
     </header>
   );
