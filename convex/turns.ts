@@ -434,10 +434,12 @@ export async function performTurn(
   // Oracle metrics wait until the turn is done, so it never waits on them.
   const contextoRequests: ContextoRequest[] = [];
   const send = async (userId: Id<"users">, turnEvent: AnalyticsEvent) => {
-    for (const properties of contextoRequests) {
-      await track(ctx, userId, { name: "contexto_request", properties });
-    }
-    await track(ctx, userId, turnEvent);
+    await Promise.all([
+      ...contextoRequests.map((properties) =>
+        track(ctx, userId, { name: "contexto_request", properties }),
+      ),
+      track(ctx, userId, turnEvent),
+    ]);
   };
   try {
     if (turn.kind === "guess") {

@@ -186,3 +186,35 @@ test("a turn by a non-member reports a rejected turn", async () => {
     properties: { outcome: "rejected", error_category: "not_member" },
   });
 });
+
+test("a turn schedules its metrics together and waits for all of them", async () => {
+  fakeWordOracle({ guesses: { 1336: { orange: 42 } } });
+  const { t, host, gameId, capture } = await game();
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  capture.mockImplementation(async (_ctx, event) => {
+    if (event.event === "contexto_request") await pending;
+  });
+
+  let finished = false;
+  const submit = asUser(t, host)
+    .action(api.guesses.submit, { gameId, word: "orange" })
+    .finally(() => {
+      finished = true;
+    });
+  try {
+    await vi.waitFor(() =>
+      expect(capture.mock.calls.map(([, event]) => event.event)).toContain(
+        "turn_completed",
+      ),
+    );
+    // Long enough for a turn that isn't waiting to finish.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(finished).toBe(false);
+  } finally {
+    release();
+  }
+  await expect(submit).resolves.toMatchObject({ distance: 42 });
+});
