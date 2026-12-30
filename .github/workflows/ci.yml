@@ -67,27 +67,14 @@ jobs:
               mv "$RUNNER_TEMP/convex.done.tmp" "$RUNNER_TEMP/convex.done"
               exit 0
             }
-            bunx convex dev --typecheck disable --tail-logs always > "$RUNNER_TEMP/convex.log" 2>&1 &
-            configured=0
-            for i in $(seq 1 180); do
-              # Runs before "Convex functions ready", since the push needs
-              # POSTHOG_PROJECT_TOKEN from this script. So the env set races
-              # the first push, and the script retries the OCC failures the
-              # backend returns when they overlap. No apostrophes in these
-              # comments: they would end the single-quoted script.
-              if [ "$configured" -eq 0 ] && [ -f .env.local ] && grep -q "^CONVEX_DEPLOYMENT=" .env.local; then
-                node scripts/setup-e2e-convex-env.mjs > "$RUNNER_TEMP/convex-env.log" 2>&1 || finish 1
-                configured=1
-              fi
-              if [ "$configured" -eq 1 ] && grep -q "Convex functions ready" "$RUNNER_TEMP/convex.log"; then
-                finish 0
-              fi
-              # The first push can beat the env script and fail on the missing
-              # POSTHOG_PROJECT_TOKEN, and convex dev can miss the env change
-              # that follows. A file change always makes it push again.
-              if [ "$configured" -eq 1 ] && [ $((i % 10)) -eq 0 ] && grep -q "MissingEnvironmentVariables" "$RUNNER_TEMP/convex.log"; then
-                touch convex/schema.ts
-              fi
+            # The first push needs POSTHOG_PROJECT_TOKEN, so the env is set
+            # before `convex dev` starts. Both commands start the local backend
+            # for themselves and stop it again.
+            bunx convex init > "$RUNNER_TEMP/convex.log" 2>&1 || finish 1
+            node scripts/setup-e2e-convex-env.mjs > "$RUNNER_TEMP/convex-env.log" 2>&1 || finish 1
+            bunx convex dev --typecheck disable --tail-logs always >> "$RUNNER_TEMP/convex.log" 2>&1 &
+            for _ in $(seq 1 180); do
+              grep -q "Convex functions ready" "$RUNNER_TEMP/convex.log" && finish 0
               sleep 0.5
             done
             finish 1
