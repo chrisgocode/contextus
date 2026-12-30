@@ -95,24 +95,42 @@ jobs:
 
       # Only the headless shell: Playwright's default for headless Chromium.
       # The runner image already ships its system libraries, so no apt step.
-      - name: Cache Playwright browsers
+      # Keyed on Playwright's version, which pins the browser build, so other
+      # dependency bumps keep the cache. Only main saves: every PR can read
+      # its caches, and a PR's own save would slow the job for one branch.
+      - name: Resolve cache versions
+        id: versions
+        run: |
+          echo "playwright=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "next=$(node -p "require('next/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Restore Playwright browsers
         id: playwright-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-shell-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          key: playwright-shell-${{ runner.os }}-${{ steps.versions.outputs.playwright }}
       - name: Install Playwright headless shell
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: bunx playwright install --only-shell chromium
+      - name: Save Playwright browsers
+        if: github.event_name == 'push' && steps.playwright-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.playwright-cache.outputs.cache-primary-key }}
 
-      # Turbopack's persistent build cache. After a source change the closest
-      # previous cache is restored and only affected modules rebuild.
-      - name: Cache Next.js build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Turbopack's persistent build cache. After a source or dependency change
+      # the closest previous cache is restored and only affected modules rebuild.
+      # A new Next.js version can't read the old cache, so it starts empty.
+      - name: Restore Next.js build cache
+        id: next-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .next/cache
-          key: next-${{ runner.os }}-${{ hashFiles('bun.lock') }}-${{ hashFiles('app/**', 'components/**', 'lib/**', 'convex/**', '*.ts', '*.mjs', '*.css') }}
-          restore-keys: next-${{ runner.os }}-${{ hashFiles('bun.lock') }}-
+          key: next-${{ runner.os }}-${{ steps.versions.outputs.next }}-${{ hashFiles('bun.lock') }}-${{ hashFiles('app/**', 'components/**', 'lib/**', 'convex/**', '*.ts', '*.mjs', '*.css') }}
+          restore-keys: |
+            next-${{ runner.os }}-${{ steps.versions.outputs.next }}-${{ hashFiles('bun.lock') }}-
+            next-${{ runner.os }}-${{ steps.versions.outputs.next }}-
       - run: bun run build
         env:
           # Release PRs exercise the same build-time typecheck as production.
@@ -120,6 +138,13 @@ jobs:
           SKIP_BUILD_TYPECHECK: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--branches--main') && '0' || '1' }}
           NEXT_PUBLIC_CONVEX_URL: http://127.0.0.1:3210
           NEXT_PUBLIC_CONVEX_SITE_URL: http://127.0.0.1:3211
+
+      - name: Save Next.js build cache
+        if: github.event_name == 'push' && steps.next-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .next/cache
+          key: ${{ steps.next-cache.outputs.cache-primary-key }}
 
       - name: Wait for local Convex backend
         run: |
