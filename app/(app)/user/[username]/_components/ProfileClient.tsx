@@ -21,6 +21,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { MAX_NAME_LENGTH } from "@/convex/lib/nameLimits";
 import { runMutation } from "@/lib/report-error";
+import { shrinkAvatar } from "@/lib/shrink-avatar";
 import { Achievements } from "./Achievements";
 import { ActivityGraph } from "./ActivityGraph";
 import { useProfileQuery as useQuery } from "./server-profile";
@@ -308,10 +309,12 @@ function ProfileEditor({
           if (!isCurrent()) return;
           stage = "upload";
           setState({ stage, draft });
+          const image = await shrinkAvatar(draft.avatar.file);
+          if (!isCurrent()) return;
           const uploadResponse = await fetch(uploadUrl, {
             method: "POST",
-            headers: { "Content-Type": draft.avatar.file.type },
-            body: draft.avatar.file,
+            headers: { "Content-Type": image.type },
+            body: image,
           });
           if (!isCurrent()) return;
           if (!uploadResponse.ok)
