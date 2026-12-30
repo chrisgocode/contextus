@@ -46,7 +46,8 @@ function SetupAttempt({
   const busy = submission.kind === "starting";
   const error = submission.kind === "failed" ? submission.message : null;
   const start = useMutation(api.games.start);
-  const history = useQuery(api.games.listMyHistory, {});
+  // Only the Host sees the calendar, so other members don't load their history.
+  const history = useQuery(api.games.listMyHistory, isHost ? {} : "skip");
   const playedSet = new Set(history ?? []);
 
   if (!isHost) {

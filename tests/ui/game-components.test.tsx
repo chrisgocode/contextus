@@ -1423,6 +1423,19 @@ describe("GameSetupCalendar", () => {
     ).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["skips the played history for non-host members", false, "skip"],
+    ["loads the played history for the host", true, {}],
+  ])("%s", (_, isHost, args) => {
+    convex.useMutation.mockReturnValue(vi.fn());
+    convex.useQuery.mockReturnValue(undefined);
+    render(<GameSetupCalendar roomId={"room" as never} isHost={isHost} />);
+    expect(convex.useQuery).toHaveBeenCalledOnce();
+    const [reference, queryArgs] = convex.useQuery.mock.lastCall!;
+    expect(getFunctionName(reference)).toBe("games:listMyHistory");
+    expect(queryArgs).toEqual(args);
+  });
+
   it("starts the puzzle for the host's local calendar day", async () => {
     const originalTimeZone = process.env.TZ;
     process.env.TZ = "Asia/Tokyo";
