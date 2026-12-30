@@ -1,5 +1,6 @@
 import { ConvexError } from "convex/values";
 import { MAX_INVITES_AT_ONCE } from "./inviteLimits";
+import { MAX_NAME_LENGTH } from "./nameLimits";
 
 // Errors that code matches on: the client to pick a user message, the server
 // to categorize a failed Game turn. Each is thrown as `ConvexError` data
@@ -25,6 +26,7 @@ const messages = {
   requestPendingByOther: "Another request is already pending",
   contextoUnavailable: "Contexto is unavailable, please try again",
   contextoUnexpectedPayload: "Contexto returned an unexpected response",
+  nameTooLong: `Name must be ${MAX_NAME_LENGTH} characters or fewer.`,
   usernameLength: "Username has the wrong length.",
   usernameCharacters: "Username can only contain letters and numbers.",
   usernameTaken: "Username is already taken.",
