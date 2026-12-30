@@ -4,8 +4,11 @@ import { ConvexAuthNextjsProvider } from "@convex-dev/auth/nextjs";
 import { ConvexReactClient } from "convex/react";
 import { ReactNode } from "react";
 import { PostHogIdentity } from "@/components/PostHogIdentity";
+import { liveWebSocket } from "@/lib/live-web-socket";
 
-const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
+const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!, {
+  webSocketConstructor: liveWebSocket(),
+});
 
 export default function ConvexClientProvider({
   children,
