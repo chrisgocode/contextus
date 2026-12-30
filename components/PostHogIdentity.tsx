@@ -3,7 +3,7 @@
 import { useQuery } from "convex/react";
 import { useEffect, useRef } from "react";
 import { api } from "@/convex/_generated/api";
-import { posthogReady } from "@/lib/posthog-client";
+import { posthogReady, resetPosthog } from "@/lib/posthog-client";
 import { useSessionAuth } from "@/lib/use-session-auth";
 
 type IdentityTarget =
@@ -34,7 +34,7 @@ export function PostHogIdentity() {
         // PostHog persists identity across page loads. Resetting already
         // anonymous visitors would churn their persisted distinct IDs.
         if (posthog.get_property("$user_state") === "identified") {
-          posthog.reset();
+          resetPosthog(posthog);
         }
       } else if (identified.current !== target.id) {
         posthog.identify(target.id, { is_guest: target.isGuest });
