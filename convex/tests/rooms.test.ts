@@ -638,6 +638,78 @@ test("a solo room is not a reusable group", async () => {
   expect(groups).toEqual([]);
 });
 
+test.each([
+  [100, 1],
+  [101, 0],
+])("a room of %i members gives %i reusable groups", async (size, expected) => {
+  const t = setupTest();
+  const host = await seedUser(t, { isAnonymous: false });
+  const { roomId } = await asUser(t, host).mutation(api.rooms.create, {});
+  await t.run(async (ctx) => {
+    for (let i = 1; i < size; i++) {
+      const userId = await ctx.db.insert("users", { isAnonymous: false });
+      await ctx.db.insert("roomMembers", { roomId, userId, joinedAt: i });
+    }
+  });
+
+  const groups = await asUser(t, host).query(api.rooms.listRecentGroups, {});
+
+  expect(groups).toHaveLength(expected);
+});
+
+test("a room with a deleted member is not a reusable group", async () => {
+  const t = setupTest();
+  const host = await seedUser(t, { isAnonymous: false });
+  const deleted = await seedUser(t, { isAnonymous: false });
+  const { code } = await asUser(t, host).mutation(api.rooms.create, {});
+  await asUser(t, deleted).mutation(api.rooms.join, { code });
+  await t.run((ctx) => ctx.db.delete("users", deleted));
+
+  await expect(
+    asUser(t, host).query(api.rooms.listRecentGroups, {}),
+  ).resolves.toEqual([]);
+});
+
+test("listRecentGroups orders ties by newest membership and falls back to when the room was made", async () => {
+  vi.useFakeTimers();
+  const start = Date.parse("2026-01-01T00:00:00.000Z");
+  const t = setupTest();
+  const chris = await seedUser(t, { isAnonymous: false });
+  async function roomAt(lastActivityAt: number | null) {
+    const partner = await seedUser(t, { isAnonymous: false });
+    const { code, roomId } = await asUser(t, chris).mutation(
+      api.rooms.create,
+      {},
+    );
+    await asUser(t, partner).mutation(api.rooms.join, { code });
+    await t.run(async (ctx) => {
+      const activity = await ctx.db
+        .query("roomActivity")
+        .withIndex("by_room", (q) => q.eq("roomId", roomId))
+        .unique();
+      if (lastActivityAt === null) {
+        await ctx.db.delete("roomActivity", activity!._id);
+      } else {
+        await ctx.db.patch("roomActivity", activity!._id, { lastActivityAt });
+      }
+    });
+    return roomId;
+  }
+  vi.setSystemTime(start);
+  const olderTie = await roomAt(start + 1_000);
+  const newerTie = await roomAt(start + 1_000);
+  vi.setSystemTime(start + 60_000);
+  const withoutActivity = await roomAt(null);
+
+  const groups = await asUser(t, chris).query(api.rooms.listRecentGroups, {});
+
+  expect(groups.map((group) => group.roomId)).toEqual([
+    withoutActivity,
+    newerTie,
+    olderTie,
+  ]);
+});
+
 test("a non-host leaving keeps the host", async () => {
   const t = setupTest();
   const host = await seedUser(t);
