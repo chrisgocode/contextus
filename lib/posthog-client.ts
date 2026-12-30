@@ -10,6 +10,19 @@ export function markPosthogReady(client: PostHog) {
   ready(client);
 }
 
+// Lets analytics filter out previews.
+function registerEnvironment(client: PostHog) {
+  client.register({
+    deployment_environment: process.env.NEXT_PUBLIC_POSTHOG_ENVIRONMENT,
+  });
+}
+
+/** Forgets the viewer. PostHog's own reset drops every registered property. */
+export function resetPosthog(client: PostHog) {
+  client.reset();
+  registerEnvironment(client);
+}
+
 // Readiness remains pending on failure so identity work can wait for a retry.
 type Initialization =
   | { status: "idle" }
@@ -39,7 +52,7 @@ export function loadPosthog(): Promise<void> {
         disable_session_recording: true,
         capture_exceptions: false,
       });
-      posthog.register({ deployment_environment: environment });
+      registerEnvironment(posthog);
       markPosthogReady(posthog);
     })
     .catch((error: unknown) => {

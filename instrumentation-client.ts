@@ -32,15 +32,21 @@ if (posthogEnvironment && posthogToken) {
 let sentry: typeof SentrySdk | undefined;
 
 if (sentryEnabled) {
+  type EarlyError = {
+    error: unknown;
+    source: "onerror" | "onunhandledrejection";
+  };
   type EarlyErrors =
-    | { status: "buffering"; errors: unknown[] }
+    | { status: "buffering"; errors: EarlyError[] }
     | { status: "flushed" | "discarded" };
   let early: EarlyErrors = { status: "buffering", errors: [] };
-  const buffer = (error: unknown) => {
-    if (early.status === "buffering") early.errors.push(error);
+  const buffer = (entry: EarlyError) => {
+    if (early.status === "buffering") early.errors.push(entry);
   };
-  const onError = (event: ErrorEvent) => buffer(event.error ?? event);
-  const onRejection = (event: PromiseRejectionEvent) => buffer(event.reason);
+  const onError = (event: ErrorEvent) =>
+    buffer({ error: event.error ?? event, source: "onerror" });
+  const onRejection = (event: PromiseRejectionEvent) =>
+    buffer({ error: event.reason, source: "onunhandledrejection" });
   const finishBuffering = (status: "flushed" | "discarded") => {
     window.removeEventListener("error", onError);
     window.removeEventListener("unhandledrejection", onRejection);
@@ -56,8 +62,14 @@ if (sentryEnabled) {
       .then((Sentry) => {
         sentry = Sentry;
         // Sentry's own global handlers take over from here.
-        for (const error of finishBuffering("flushed")) {
-          Sentry.captureException(error);
+        for (const { error, source } of finishBuffering("flushed")) {
+          // What those handlers set, or Sentry counts these as handled.
+          Sentry.captureException(error, {
+            mechanism: {
+              handled: false,
+              type: `auto.browser.global_handlers.${source}`,
+            },
+          });
         }
       })
       .catch(() => {

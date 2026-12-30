@@ -47,12 +47,23 @@ it("flushes early errors once and forwards only router transitions after readine
   const removeListener = vi.spyOn(window, "removeEventListener");
   const { onRouterTransitionStart } = await import("@/instrumentation-client");
   const error = new Error("before idle");
+  const rejection = new Error("rejected before idle");
   dispatchError(error);
+  dispatchRejection(rejection);
   onRouterTransitionStart("/early", "push");
   expect(sdk.init).not.toHaveBeenCalled();
   idle.mock.calls[0][0]();
   await vi.dynamicImportSettled();
-  expect(sdk.captureException).toHaveBeenCalledExactlyOnceWith(error);
+  const unhandled = (source: string) => ({
+    mechanism: {
+      handled: false,
+      type: `auto.browser.global_handlers.${source}`,
+    },
+  });
+  expect(sdk.captureException.mock.calls).toEqual([
+    [error, unhandled("onerror")],
+    [rejection, unhandled("onunhandledrejection")],
+  ]);
   expect(removeListener).toHaveBeenCalledWith("error", expect.any(Function));
   expect(removeListener).toHaveBeenCalledWith(
     "unhandledrejection",
@@ -60,7 +71,7 @@ it("flushes early errors once and forwards only router transitions after readine
   );
   dispatchRejection(new Error("SDK owns errors now"));
   onRouterTransitionStart("/ready", "push");
-  expect(sdk.captureException).toHaveBeenCalledOnce();
+  expect(sdk.captureException).toHaveBeenCalledTimes(2);
   expect(sdk.captureRouterTransitionStart).toHaveBeenCalledExactlyOnceWith(
     "/ready",
     "push",
