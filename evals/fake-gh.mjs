@@ -138,7 +138,9 @@ if (path === "graphql") {
   if (/mutation/.test(query)) {
     // The thread can be a variable or written into the query itself.
     const all = JSON.stringify(fields);
-    const threads = [...all.matchAll(/PRRT_(\d+)/g)].map((m) => Number(m[1]));
+    const threads = [...all.matchAll(/PRR[TC]_(\d+)/g)].map((m) =>
+      Number(m[1]),
+    );
     if (/ThreadReply|addPullRequestReviewComment/.test(query))
       for (const id of new Set(threads))
         record({ kind: "reply", id, body: fields.body ?? query });

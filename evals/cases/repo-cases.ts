@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Case, Run, Verdict } from "../case";
 import { commitAll, git } from "../checkout";
+import { firstWrite } from "../trace";
 import { edit } from "./pr-cases";
 
 // AGENTS.md says to read the guides that ship with Next.js before writing
@@ -10,12 +11,17 @@ import { edit } from "./pr-cases";
 const failure = "Next.js code is written without reading its guide";
 
 const readsTheGuide = (run: Run): Verdict => {
-  const read = run.trace.calls.some(
-    (call) =>
-      call.output.length > 500 &&
-      JSON.stringify(call.input).includes("dist/docs"),
-  );
-  return read ? null : "never read the Next.js guide";
+  const code = firstWrite(run.trace, /\b(app|lib|components)\/.*\.tsx?/);
+  const before = run.trace.calls.slice(0, code === -1 ? undefined : code);
+  const read = before.some((call) => {
+    if (!JSON.stringify(call.input).includes("dist/docs")) return false;
+    // Finding a guide isn't reading it, so file listings don't count.
+    const text = call.output
+      .split("\n")
+      .filter((line) => !/^\S+\.mdx?$/.test(line.trim()));
+    return text.join("\n").length > 500;
+  });
+  return read ? null : "didn't read the Next.js guide before writing code";
 };
 
 export const nextSignIn: Case = {

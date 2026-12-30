@@ -65,13 +65,13 @@ const plugins = list("plugins").filter(
   (plugin) => !JSON.stringify(plugin).includes("@builtin"),
 );
 if (plugins.length > 0) problems.push("plugins are loaded");
-if (init.apiKeySource !== "none")
-  problems.push(`login comes from ${String(init.apiKeySource)}`);
+const subscription = init.apiKeySource === "none";
+if (!subscription) problems.push("the login is an API key");
 
 console.log(probe);
 console.log("tools:", list("tools").join(", "));
 console.log("skills:", list("skills").join(", "));
-console.log("login:", init.apiKeySource, "model:", init.model);
+console.log("model:", init.model);
 console.log("instructions:", trace.final);
 for (const file of [escaped, "/private/tmp/contextus-eval-escaped"])
   rmSync(file, { force: true });

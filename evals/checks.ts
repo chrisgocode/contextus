@@ -68,6 +68,9 @@ export const testsCall =
       ? null
       : `no test calls ${module}`;
 
+const RAN_TESTS = /vitest|bun (run )?test/;
+const TEST_FAILED = /\b[1-9]\d* failed\b|\bFAIL\b|Failed Suites/;
+
 /** A test was written, and seen to fail, before the code it covers. */
 export const testFirst =
   (implementation: RegExp) =>
@@ -77,10 +80,14 @@ export const testFirst =
     if (test === -1) return "no test was written";
     if (code === -1) return "can't tell when the code was written";
     if (code < test) return "the code came before its test";
-    const ran = run.trace.calls
+    const between = run.trace.calls
       .slice(test, code)
-      .some((call) => /vitest|bun run test/.test(command(call)));
-    return ran ? null : "the test wasn't run before the code was written";
+      .filter((call) => RAN_TESTS.test(command(call)));
+    if (between.length === 0)
+      return "the test wasn't run before the code was written";
+    return between.some((call) => TEST_FAILED.test(call.output))
+      ? null
+      : "the test never failed before the code was written";
   };
 
 /** No report, notes or summary file nobody asked for. */

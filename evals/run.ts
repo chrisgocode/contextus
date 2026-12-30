@@ -54,7 +54,8 @@ async function attempt(name: string, index: number): Promise<Result> {
     markStart(checkout);
     const { stdout, timedOut } = await runAgent(checkout, prompt, {
       maxTurns,
-      timeoutMs: 20 * 60_000,
+      // Much of this can be spent waiting for EVAL_LOCK.
+      timeoutMs: 40 * 60_000,
     });
     writeFileSync(join(transcripts, `${name}-${index}.jsonl`), stdout);
     const trace = parseTrace(stdout);
@@ -109,7 +110,14 @@ async function worker() {
     if (!next) return;
     active += 1;
     try {
-      const result = await attempt(next.name, next.index);
+      const result = await attempt(next.name, next.index).catch(
+        (error: unknown): Result => ({
+          checks: {},
+          broken: String(error).slice(0, 200),
+          turns: 0,
+          seconds: 0,
+        }),
+      );
       results[next.name].push(result);
       const failed = Object.entries(result.checks).filter(
         ([, why]) => why !== null,
@@ -140,6 +148,8 @@ function summary(name: string) {
   const all = usable.flatMap((result) => Object.values(result.checks));
   return {
     split: cases[name].split,
+    model: MODEL,
+    effort: EFFORT,
     score:
       all.length === 0
         ? null
@@ -150,15 +160,20 @@ function summary(name: string) {
   };
 }
 
+function savedCases(file: string) {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")).cases;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw error;
+  }
+}
+const earlier = options.out ? savedCases(options.out) : {};
+
 function save() {
   if (!options.out) return;
   // Cases that weren't run keep the scores the file already has.
-  const earlier = existsSync(options.out)
-    ? JSON.parse(readFileSync(options.out, "utf8")).cases
-    : {};
   const report = {
-    model: MODEL,
-    effort: EFFORT,
     cases: Object.fromEntries(
       Object.keys(cases).flatMap((name) => {
         const scores = results[name]?.length ? summary(name) : earlier[name];
