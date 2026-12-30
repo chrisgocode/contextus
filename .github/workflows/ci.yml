@@ -36,8 +36,16 @@ jobs:
       - run: bun run test
 
   # Playwright against a throwaway anonymous local Convex backend, so every run
-  # gets a fresh database and needs no secrets.
-  e2e:
+  # gets a fresh database and needs no secrets. Chromium, Next.js and Convex
+  # share the runner's CPUs, so half the specs per runner takes well under half
+  # the time.
+  e2e-shard:
+    name: e2e ${{ matrix.shard }}/${{ strategy.job-total }}
+    strategy:
+      # A failure in one shard shouldn't hide failures in the other.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -136,16 +144,34 @@ jobs:
             cat .env.local
             exit 1
           }
-      - run: bun run test:e2e
+      - run: bun run test:e2e --shard="$SHARD"
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
             ${{ runner.temp }}/convex.log
             ${{ runner.temp }}/convex-env.log
           retention-days: 14
+
+  # The ruleset requires the check named `e2e`, so shards can change without
+  # touching it. always(), because a skipped required check counts as passed.
+  e2e:
+    if: always()
+    needs: e2e-shard
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - name: Require every shard to pass
+        run: |
+          echo "e2e shards: $RESULT"
+          [ "$RESULT" = success ]
+        env:
+          RESULT: ${{ needs.e2e-shard.result }}
