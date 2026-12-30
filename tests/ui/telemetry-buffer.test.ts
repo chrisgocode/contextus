@@ -21,6 +21,7 @@ beforeEach(() => {
       captureException: sdk.captureException,
       captureRouterTransitionStart: sdk.captureRouterTransitionStart,
       lazyLoadIntegration: () => new Promise(() => {}),
+      browserTracingIntegration: () => ({}),
     };
   });
 
