@@ -391,6 +391,12 @@ describe("RoomPage", () => {
     expect(mocks.push).toHaveBeenCalledWith("/");
   });
 
+  it("goes home when the viewer left the Room in another tab", async () => {
+    entry = { kind: "leftElsewhere" };
+    await renderRoom();
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/"));
+  });
+
   it("handles missing and ended rooms", async () => {
     entry = { kind: "notFound" };
     const user = userEvent.setup();

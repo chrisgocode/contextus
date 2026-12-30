@@ -313,7 +313,10 @@ test("guest expiry deletes private rows and keeps shared room history", async ()
   // This registry fixture includes every reference, even an obsolete merge
   // job. Arrange cleanup ownership so that job cannot claim the Guest.
   await t.run((ctx) =>
-    ctx.db.patch("users", guest, { guestCleanupStarted: true }),
+    ctx.db.patch("users", guest, {
+      guestCleanupStarted: true,
+      timeZone: "Europe/Lisbon",
+    }),
   );
 
   await t.mutation(internal.cleanup.removeExpiredGuests, { now: Date.now() });
@@ -331,6 +334,7 @@ test("guest expiry deletes private rows and keeps shared room history", async ()
   expect(user).toMatchObject({ name: "Former Guest", isAnonymous: false });
   expect(user?.username).toBeUndefined();
   expect(user?.displayUsername).toBeUndefined();
+  expect(user?.timeZone).toBeUndefined();
 });
 
 test("E2E purge leaves no row referencing the account", async () => {

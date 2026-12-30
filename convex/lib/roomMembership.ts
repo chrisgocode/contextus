@@ -288,7 +288,7 @@ export async function depart(
   const wasActive = room.status === "active";
   const stillActive = wasActive && settled !== "ended";
   // Only a member acting in the Room counts as activity.
-  if (departure.reason === "left" && stillActive) {
+  if (departure.reason === "left" && wasMember && stillActive) {
     await touchRoomActivity(ctx, roomId, now);
   }
   return {

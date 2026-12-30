@@ -531,6 +531,32 @@ describe("useRoomEntry", () => {
     expect(mocks.join).not.toHaveBeenCalled();
   });
 
+  it("does not rejoin a Room the viewer left in another tab", () => {
+    let current = room;
+    queries.getByCode = () => current;
+    const { result, rerender } = renderEntry();
+    expect(result.current.kind).toBe("member");
+
+    current = { ...room, members: [] };
+    rerender({ code: "ABCDEF" });
+
+    expect(result.current).toEqual({ kind: "leftElsewhere" });
+    expect(mocks.join).not.toHaveBeenCalled();
+  });
+
+  it("joins as the account when a Guest member signs in", () => {
+    let current = room;
+    queries.getByCode = () => current;
+    const { result, rerender } = renderEntry();
+
+    // The Guest's membership hasn't moved to the account yet.
+    current = { ...room, viewerUserId: "account", members: [] };
+    rerender({ code: "ABCDEF" });
+
+    expect(result.current.kind).toBe("joining");
+    expect(mocks.join).toHaveBeenCalledWith({ code: "ABCDEF" });
+  });
+
   it("stays a member without rejoining when leaving fails", async () => {
     mocks.leave.mockRejectedValue(new Error("Network down"));
     const { result } = renderEntry();
