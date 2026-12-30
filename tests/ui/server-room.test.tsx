@@ -37,7 +37,7 @@ const signedOut = sent({
 
 // What the browser has: change a field, then rerender.
 let auth: Omit<RoomEntryAuth, "signIn">;
-let live: { room: unknown; game: unknown };
+let live: { room: unknown; game: object | null | undefined };
 const signIn = vi.fn();
 const join = vi.fn();
 const leave = vi.fn();
@@ -64,7 +64,11 @@ beforeEach(async () => {
     const name = getFunctionName(reference);
     if (name === "rooms:getByCode") return live.room;
     if (name === "games:listFinished")
-      return live.game === null ? [] : live.game;
+      return live.game === undefined
+        ? undefined
+        : live.game === null
+          ? []
+          : [{ ...live.game, status: "in_progress" }];
     return undefined;
   });
 });
@@ -262,20 +266,20 @@ describe("a Room page the server sent", () => {
   ])("follows the browser when %s", async (_, room, nextAuth, next, shown) => {
     const { rerender } = await open(room);
     auth = nextAuth;
-    live = { game: undefined, ...next };
+    live = { game: undefined, ...next } as typeof live;
     rerender();
     expect(shows()).toBe(shown);
   });
 
   // As any page load does for someone who isn't in the Room.
-  it("joins again, once, when the member left in another tab", async () => {
+  it("goes home when the member left in another tab", async () => {
     const { rerender } = await open(asMember);
     auth = signedIn;
     live.room = roomOf("alex", []);
     rerender();
     rerender();
-    expect(shows()).toBe("joining");
-    expect(join).toHaveBeenCalledTimes(1);
+    expect(shows()).toBe("leftElsewhere");
+    expect(join).not.toHaveBeenCalled();
   });
 
   it("stops showing the server's Room when the browser can't connect", async () => {

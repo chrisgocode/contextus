@@ -1,5 +1,9 @@
 import { convexAuthNextjsMiddleware } from "@convex-dev/auth/nextjs/server";
-import { type NextFetchEvent, type NextRequest, NextResponse } from "next/server";
+import {
+  type NextFetchEvent,
+  type NextRequest,
+  NextResponse,
+} from "next/server";
 
 const authMiddleware = convexAuthNextjsMiddleware(undefined, {
   cookieConfig: { maxAge: 60 * 60 * 24 * 30 },
