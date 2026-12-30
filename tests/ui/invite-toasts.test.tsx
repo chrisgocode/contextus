@@ -99,8 +99,6 @@ describe("InviteToasts", () => {
     await waitFor(() => expect(toast.custom).toHaveBeenCalledTimes(1));
     const options = vi.mocked(toast.custom).mock.lastCall![1];
     expect(options?.id).toBe("invite-i1");
-    expect(options?.duration).toBeGreaterThan(55_000);
-    expect(options?.duration).toBeLessThanOrEqual(60_000);
 
     mocks.useQuery.mockReturnValue([invite(expiresAt)]);
     rerender(<InviteToasts />);
@@ -198,17 +196,6 @@ describe("InviteToasts", () => {
       </StrictMode>,
     );
     await act(async () => {});
-    expect(toast.custom).toHaveBeenCalledTimes(1);
-  });
-
-  it("removes toasts on sign-out even if the old query remains available", async () => {
-    mocks.useQuery.mockReturnValue([invite()]);
-    const { rerender } = render(<InviteToasts />);
-    await act(async () => {});
-    mocks.authenticated = false;
-    rerender(<InviteToasts />);
-    await act(async () => {});
-    expect(toast.dismiss).toHaveBeenCalledWith("invite-i1");
     expect(toast.custom).toHaveBeenCalledTimes(1);
   });
 

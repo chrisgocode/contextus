@@ -16,7 +16,7 @@ type Page = FunctionReturnType<typeof api.guesses.since>;
 export type GuessEntry = Page["entries"][number];
 export type GuessPlayer = Page["players"][number];
 
-export type GuessLog = {
+type GuessLog = {
   gameId: Id<"games">;
   // The Game's `logRevision` this copy was loaded at.
   revision: number;
@@ -25,11 +25,11 @@ export type GuessLog = {
   players: ReadonlyMap<string, GuessPlayer>;
 };
 
-export function emptyLog(gameId: Id<"games">, revision: number): GuessLog {
+function emptyLog(gameId: Id<"games">, revision: number): GuessLog {
   return { gameId, revision, entries: new Map(), players: new Map() };
 }
 
-export function extendLog(
+function extendLog(
   log: GuessLog,
   entries: GuessEntry[],
   players: GuessPlayer[],
@@ -49,7 +49,7 @@ export function extendLog(
 
 // Whether `latest` is the only row the copy is missing. Rows from before
 // totals existed have no count, so those are always loaded.
-export function isNextEntry(log: GuessLog, latest: GuessEntry): boolean {
+function isNextEntry(log: GuessLog, latest: GuessEntry): boolean {
   return !log.entries.has(latest._id) && latest.count === log.entries.size + 1;
 }
 

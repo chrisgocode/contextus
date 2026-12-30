@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { lazyToast } from "@/lib/toast";
 import { InviteAnswers, useInviteAnswer } from "./FriendsPanel";
+import { useSocialCommand } from "./use-social-command";
 
 type Invite = FunctionReturnType<typeof api.friends.openInvites>[number];
 
@@ -29,9 +30,8 @@ export function InviteToasts() {
   );
   const viewer = useQuery(api.users.getUser, {});
   const pathname = usePathname();
-  const answer = useInviteAnswer(
-    `${isAuthenticated}:${viewer?._id}:${pathname}`,
-  );
+  const { run } = useSocialCommand(`${isAuthenticated}:${pathname}`);
+  const answer = useInviteAnswer(run);
   // Toast content can survive a navigation. Its next click belongs to the
   // current route, while a command already running keeps its original scope.
   const currentAnswer = useRef(answer);
@@ -43,7 +43,7 @@ export function InviteToasts() {
       string,
       {
         deadline: number;
-        kind: "unseen" | "shown" | "dismissed" | "expired";
+        kind: "unseen" | "shown" | "closed";
       }
     >(),
   );
@@ -51,13 +51,13 @@ export function InviteToasts() {
   useEffect(() => {
     const timers: ReturnType<typeof setTimeout>[] = [];
     const entries = delivery.current;
-    const open = new Set((isAuthenticated ? (invites ?? []) : []).map(toastId));
+    const open = new Set((invites ?? []).map(toastId));
     for (const id of entries.keys()) {
       if (open.has(id)) continue;
       entries.delete(id);
       lazyToast((toast) => toast.dismiss(id));
     }
-    for (const invite of isAuthenticated ? (invites ?? []) : []) {
+    for (const invite of invites ?? []) {
       const id = toastId(invite);
       let entry = entries.get(id);
       // A renewed deadline is a new delivery, even after dismissal.
@@ -67,23 +67,22 @@ export function InviteToasts() {
       }
       const version = entry;
       const current = () => entries.get(id) === version;
-      const dismiss = (kind: "dismissed" | "expired") => {
+      const close = () => {
         if (!current()) return;
-        version.kind = kind;
+        version.kind = "closed";
         lazyToast((toast) => {
           if (entries.get(id) === version) toast.dismiss(id);
         });
       };
       if (invite.expiresAt <= Date.now()) {
-        dismiss("expired");
+        close();
         continue;
       }
       if (version.kind === "unseen") {
         lazyToast((toast) => {
           if (!current() || version.kind !== "unseen") return;
-          const remaining = invite.expiresAt - Date.now();
-          if (remaining <= 0) {
-            dismiss("expired");
+          if (invite.expiresAt <= Date.now()) {
+            close();
             return;
           }
           version.kind = "shown";
@@ -96,42 +95,37 @@ export function InviteToasts() {
                   void currentAnswer
                     .current(invite, response)
                     .then((handled) => {
-                      if (handled) dismiss("dismissed");
+                      if (handled) close();
                     });
                 }}
-                onDismiss={() => dismiss("dismissed")}
+                onDismiss={close}
               />
             ),
             {
               id,
-              duration: remaining,
+              duration: Infinity,
               position: "bottom-right",
               onDismiss: () => {
-                if (current()) version.kind = "dismissed";
-              },
-              onAutoClose: () => {
-                if (current()) version.kind = "expired";
+                if (current()) version.kind = "closed";
               },
             },
           );
         });
       }
-      if (version.kind === "shown" || version.kind === "unseen") {
-        timers.push(
-          setTimeout(() => dismiss("expired"), invite.expiresAt - Date.now()),
-        );
+      if (version.kind !== "closed") {
+        timers.push(setTimeout(close, invite.expiresAt - Date.now()));
       }
     }
     return () => {
       for (const timer of timers) clearTimeout(timer);
     };
-  }, [invites, answer, isAuthenticated, viewer?._id]);
+  }, [invites, viewer?._id]);
 
   useEffect(() => {
     const entries = delivery.current;
     return () => {
       for (const [id, entry] of entries) {
-        entry.kind = "dismissed";
+        entry.kind = "closed";
         lazyToast((toast) => {
           // Do not dismiss a renewed Invite delivered by a later effect.
           if (!entries.has(id) || entries.get(id) === entry) toast.dismiss(id);

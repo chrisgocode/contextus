@@ -220,8 +220,7 @@ function RoomLoaded({
   onCopy,
 }: RoomLoadedProps) {
   const { room, members, isViewerHost, viewerUserId } = data;
-  const recent =
-    lastFinished && lastFinished.length > 0 ? lastFinished[0] : null;
+  const recent = lastFinished?.[0] ?? null;
   const onlineSet = usePresenceSet(room._id, viewerUserId);
   const hostMember = members.find((m) => m.isHost);
   const viewerMember = members.find((m) => m.userId === viewerUserId);
@@ -248,7 +247,6 @@ function RoomLoaded({
           category: metadata.achievement.category,
           categoryLabel: metadata.group.label,
           trophy: metadata.trophy,
-          trophyAlt: `${metadata.group.label} trophy`,
         },
       ];
     });

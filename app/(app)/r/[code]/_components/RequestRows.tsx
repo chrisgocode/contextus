@@ -6,7 +6,8 @@ import {
   type RequestKind,
   usePendingRequests,
 } from "./PendingRequests";
-import { type Player, RevealRow, RowLabel, WaitingRow } from "./RequestReveal";
+import type { Player } from "./PlayerAvatar";
+import { RevealRow, RowLabel, WaitingRow } from "./RequestReveal";
 
 // A non-Host's hint and give-up requests, shown above the guess list where
 // their result will land: a pending hint as a placeholder row of shuffling

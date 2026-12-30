@@ -9,13 +9,7 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  Fragment,
-  type ReactNode,
-  useCallback,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { Fragment, type ReactNode, useCallback, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,6 +32,7 @@ import { markFriendStatusJoin } from "@/app/(app)/r/[code]/_components/join-sour
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { roomPath } from "@/lib/room-code";
+import { useMediaQuery } from "./use-media-query";
 import { useSocialCommand } from "./use-social-command";
 import { cn } from "@/lib/utils";
 
@@ -52,30 +47,13 @@ export const STATUS_LABELS: Record<FriendStatus["kind"], string> = {
   offline: "Offline",
 };
 
-const PHONE = "(max-width: 639px)";
-
-function useIsPhone() {
-  return useSyncExternalStore(
-    (onChange) => {
-      if (typeof window.matchMedia !== "function") return () => {};
-      const query = window.matchMedia(PHONE);
-      query.addEventListener("change", onChange);
-      return () => query.removeEventListener("change", onChange);
-    },
-    () =>
-      typeof window.matchMedia === "function" &&
-      window.matchMedia(PHONE).matches,
-    () => false,
-  );
-}
-
 // Friends, Friend requests both ways, and your open Invites. Its button's
 // badge counts the requests waiting on you. Opened from a Room, it can also
 // invite Friends into it.
 export function FriendsPanel({ roomId }: { roomId?: Id<"rooms"> } = {}) {
   const overview = useQuery(api.friends.overview, { roomId });
   const viewer = useQuery(api.users.getUser, {});
-  const phone = useIsPhone();
+  const phone = useMediaQuery("(max-width: 639px)");
   const incoming = overview?.incoming.length ?? 0;
   const incomingCount = `${incoming}${overview?.moreIncoming ? "+" : ""}`;
   const incomingLabel = `${incomingCount} friend request${incomingCount === "1" ? "" : "s"}`;
@@ -161,7 +139,7 @@ function AddByUsername() {
       onSubmit={async (e) => {
         e.preventDefault();
         setResult({ kind: "idle" });
-        const sent = await run("add", () => sendRequest({ username }), {
+        const sent = await run(() => sendRequest({ username }), {
           context: "friends.sendRequestByUsername",
           fallback: "Could not send a friend request. Try again.",
           showToast: false,
@@ -221,27 +199,27 @@ function FriendLists({
   const cancelRequest = useMutation(api.friends.cancelRequest);
   const unfriend = useMutation(api.friends.unfriend);
   const invite = useMutation(api.friends.invite);
-  const answerInvite = useInviteAnswer(roomId);
   const { busy, run } = useSocialCommand(roomId);
+  const answerInvite = useInviteAnswer(run);
   const answer = (userId: Id<"users">, answer: "accept" | "decline") =>
-    run("answer", () => answerRequest({ userId, answer }), {
+    run(() => answerRequest({ userId, answer }), {
       context: "friends.answerRequest",
       fallback: "Could not answer this friend request. Try again.",
     });
   const cancel = (userId: Id<"users">) =>
-    run("cancel", () => cancelRequest({ userId }), {
+    run(() => cancelRequest({ userId }), {
       context: "friends.cancelRequest",
       fallback: "Could not cancel this friend request. Try again.",
     });
 
   const remove = (userId: Id<"users">) =>
-    run("unfriend", () => unfriend({ userId }), {
+    run(() => unfriend({ userId }), {
       context: "friends.unfriend",
       fallback: "Could not unfriend. Try again.",
     });
   const room = overview.room;
   const inviteFriend = (roomId: Id<"rooms">, userId: Id<"users">) =>
-    run("invite", () => invite({ roomId, userId }), {
+    run(() => invite({ roomId, userId }), {
       context: "friends.invite",
       fallback: "Could not invite this friend. Try again.",
     });
@@ -259,12 +237,7 @@ function FriendLists({
               <InviteAnswers
                 invite={invite}
                 disabled={busy}
-                onAnswer={(answer) =>
-                  run("answerInvite", () => answerInvite(invite, answer), {
-                    context: "friends.answerInvite",
-                    fallback: "Could not answer this invite. Try again.",
-                  })
-                }
+                onAnswer={(answer) => void answerInvite(invite, answer)}
               />
             </FriendRow>
           ))}
@@ -441,17 +414,18 @@ export function InviteAnswers({
 }
 
 // Answers an Invite, and takes the recipient to the Room when they join.
-export function useInviteAnswer(destination?: string) {
+// `run` is the caller's command scope; resolves to false if it was skipped.
+export function useInviteAnswer(
+  run: ReturnType<typeof useSocialCommand>["run"],
+) {
   const answerInvite = useMutation(api.friends.answerInvite);
   const router = useRouter();
-  const { run } = useSocialCommand(destination);
   return useCallback(
     async (
       invite: Pick<Invite, "_id" | "roomCode">,
       answer: "join" | "decline",
     ) => {
       const result = await run(
-        "answerInvite",
         () => answerInvite({ inviteId: invite._id, answer }),
         {
           context: "friends.answerInvite",
@@ -477,23 +451,16 @@ function YourPresence({ appearOffline }: { appearOffline: boolean }) {
   const me = useQuery(api.users.getUser, {});
   const setAppearOffline = useMutation(api.users.setAppearOffline);
   const { busy, run } = useSocialCommand();
-  const [choice, setChoice] = useState<
-    { kind: "confirmed" } | { kind: "saving"; desired: boolean }
-  >({ kind: "confirmed" });
-  const shown = choice.kind === "saving" ? choice.desired : appearOffline;
+  const [desired, setDesired] = useState(appearOffline);
+  const shown = busy ? desired : appearOffline;
 
   async function choose(next: boolean) {
     if (busy) return;
-    setChoice({ kind: "saving", desired: next });
-    const result = await run(
-      "presence",
-      () => setAppearOffline({ appearOffline: next }),
-      {
-        context: "users.setAppearOffline",
-        fallback: "Could not change how Friends see you. Try again.",
-      },
-    );
-    if (result !== undefined) setChoice({ kind: "confirmed" });
+    setDesired(next);
+    await run(() => setAppearOffline({ appearOffline: next }), {
+      context: "users.setAppearOffline",
+      fallback: "Could not change how Friends see you. Try again.",
+    });
   }
 
   const name = me?.player.name ?? "You";

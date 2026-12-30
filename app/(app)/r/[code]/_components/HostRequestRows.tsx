@@ -6,9 +6,8 @@ import {
   type PendingRequest,
   usePendingRequests,
 } from "./PendingRequests";
+import { HintTag, PlayerAvatar } from "./PlayerAvatar";
 import {
-  HintTag,
-  PlayerAvatar,
   RevealRow,
   RowLabel,
   Scramble,
@@ -22,9 +21,8 @@ import {
 // it and then settling into the word.
 export function HostRequestRows() {
   const requests = usePendingRequests();
-  const waiting = requests.role === "host" ? requests.waiting : [];
   if (requests.role !== "host") return null;
-  const { giving, busy, approve, deny, settled } = requests;
+  const { waiting, giving, busy, approve, deny, settled } = requests;
   const rows: Giving[] = [
     ...waiting.map((request) => ({ request })),
     ...giving,
@@ -126,9 +124,8 @@ function WaitingRequest({
 // up. `onApproved` lets the sheet close so the Host sees the reveal.
 export function HostRequestList({ onApproved }: { onApproved: () => void }) {
   const requests = usePendingRequests();
-  const waiting = requests.role === "host" ? requests.waiting : [];
-  if (requests.role !== "host" || waiting.length === 0) return null;
-  const { busy, approve, deny } = requests;
+  if (requests.role !== "host" || requests.waiting.length === 0) return null;
+  const { waiting, busy, approve, deny } = requests;
   return (
     <section aria-label="Waiting requests" className="flex flex-col gap-2">
       <h2 className="text-xs font-normal uppercase tracking-wide text-muted-foreground">

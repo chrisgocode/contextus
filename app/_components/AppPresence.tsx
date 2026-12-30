@@ -12,10 +12,6 @@ export function AppPresence() {
     api.users.getUser,
     isAuthenticated ? {} : "skip",
   );
-  usePresenceLease(
-    isAuthenticated && currentUser?.isAnonymous === false
-      ? currentUser._id
-      : null,
-  );
+  usePresenceLease(currentUser?.isAnonymous === false ? currentUser._id : null);
   return null;
 }

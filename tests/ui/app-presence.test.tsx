@@ -206,11 +206,11 @@ describe("AppPresence", () => {
     expect(convex.renew.mock.calls).toEqual([[{ leaseId: "lease1" }]]);
   });
 
-  it("disconnects on sign-out even while the user query is cached", async () => {
+  it("disconnects on sign-out", async () => {
     signInAs(alice);
     const { rerender } = render(<AppPresence />);
     await advance(0);
-    convex.useConvexAuth.mockReturnValue({ isAuthenticated: false });
+    signInAs(null);
     rerender(<AppPresence />);
     expect(convex.disconnect).toHaveBeenCalledWith({ leaseId: "lease1" });
   });

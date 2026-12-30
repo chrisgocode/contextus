@@ -1,3 +1,4 @@
+import { pickHeaders } from "@/lib/pick-headers";
 import { sentryDsn } from "@/lib/sentry";
 
 // First-party tunnel for browser Sentry events, so ad blockers don't drop
@@ -21,24 +22,14 @@ export async function POST(request: Request) {
   if (!isForOurProject(envelope)) {
     return new Response(null, { status: 400 });
   }
-  const headers = new Headers();
-  for (const name of REQUEST_HEADERS) {
-    const value = request.headers.get(name);
-    if (value !== null) headers.set(name, value);
-  }
   const upstream = await fetch(ENVELOPE_URL, {
     method: "POST",
-    headers,
+    headers: pickHeaders(request.headers, REQUEST_HEADERS),
     body: envelope,
   });
-  const responseHeaders = new Headers();
-  for (const name of RESPONSE_HEADERS) {
-    const value = upstream.headers.get(name);
-    if (value !== null) responseHeaders.set(name, value);
-  }
   return new Response(upstream.body, {
     status: upstream.status,
-    headers: responseHeaders,
+    headers: pickHeaders(upstream.headers, RESPONSE_HEADERS),
   });
 }
 
