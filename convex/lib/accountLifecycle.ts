@@ -80,6 +80,23 @@ function policy<T extends TableNames>(p: Policy<T>) {
   ) => {
     for (const row of await p.rows(ctx, userId).collect()) await fn(row);
   };
+  const removeUpTo = async (
+    ctx: LifecycleCtx,
+    guest: UserId,
+    limit: number,
+  ) => {
+    let removed = 0;
+    for (const row of await p.rows(ctx, guest).take(limit)) {
+      if (p.expireRemove) {
+        removed += await p.expireRemove(ctx, row, limit - removed);
+      } else {
+        await remove(ctx, row);
+        removed++;
+      }
+      if (removed === limit) break;
+    }
+    return removed;
+  };
   const { merge, purge } = p;
   const batched = typeof merge === "object" && "phase" in merge ? merge : null;
   const atFinalize =
@@ -127,17 +144,7 @@ function policy<T extends TableNames>(p: Policy<T>) {
     ) => {
       // Keep the owning job until all other rows have been removed.
       if (merge !== "removeWithGuest" || p.table === "guestMerges") return 0;
-      let removed = 0;
-      for (const row of await p.rows(ctx, guest).take(limit)) {
-        if (p.expireRemove) {
-          removed += await p.expireRemove(ctx, row, limit - removed);
-        } else {
-          await remove(ctx, row);
-          removed++;
-        }
-        if (removed === limit) break;
-      }
-      return removed;
+      return await removeUpTo(ctx, guest, limit);
     },
     runRemoveWithGuest: async (ctx: LifecycleCtx, guest: UserId) => {
       if (merge !== "removeWithGuest") return;
@@ -145,18 +152,7 @@ function policy<T extends TableNames>(p: Policy<T>) {
     },
     runExpire: async (ctx: LifecycleCtx, guest: UserId, limit: number) => {
       if (p.expire === "keep") return 0;
-      let deleted = 0;
-      const rows = await p.rows(ctx, guest).take(limit);
-      for (const row of rows) {
-        if (p.expireRemove) {
-          deleted += await p.expireRemove(ctx, row, limit - deleted);
-        } else {
-          await remove(ctx, row);
-          deleted++;
-        }
-        if (deleted === limit) break;
-      }
-      return deleted;
+      return await removeUpTo(ctx, guest, limit);
     },
     runPurge: async (ctx: LifecycleCtx, userId: UserId) => {
       await forEachRow(ctx, userId, (row) =>
@@ -461,9 +457,7 @@ export async function deleteMergedGuest(
   for (const p of USER_KEYED_TABLES) {
     await p.runRemoveWithGuest(ctx, guestUserId);
   }
-  if ((await ctx.db.get("users", guestUserId)) !== null) {
-    await ctx.db.delete("users", guestUserId);
-  }
+  await ctx.db.delete("users", guestUserId);
 }
 
 // Guests are anonymized rather than deleted so the rows kept for shared Room
@@ -483,7 +477,7 @@ export async function expireGuest(
     state.kind === "outsideLifecycle" ||
     state.kind === "deleted"
   ) {
-    return { deleted: 0, done: true, outcome: "skipped" as const };
+    return { deleted: 0, done: true };
   }
   // Claim before deleting anything. The mark and the first batch commit
   // together, so sign-in and cleanup serialize on this ownership decision.
@@ -495,8 +489,7 @@ export async function expireGuest(
   for (const p of USER_KEYED_TABLES) {
     remaining -= await p.runExpire(ctx, guestUserId, remaining);
     if (remaining === 0) {
-      await ctx.db.patch("users", guestUserId, { guestCleanupStarted: true });
-      return { deleted: budget, done: false, outcome: "continue" as const };
+      return { deleted: budget, done: false };
     }
   }
   await ctx.db.patch("users", guestUserId, {
@@ -512,11 +505,7 @@ export async function expireGuest(
     guestExpiresAt: undefined,
     guestCleanupStarted: undefined,
   });
-  return {
-    deleted: budget - remaining,
-    done: true,
-    outcome: "anonymized" as const,
-  };
+  return { deleted: budget - remaining, done: true };
 }
 
 // Signs a Guest out for good in the transaction that claims them, so no tab can

@@ -18,12 +18,6 @@ export const REQUEST_TTL_MS = 60_000;
 // finishes still lets the request expire.
 export const APPROVAL_GRACE_MS = 30_000;
 
-// Rows from before requests expired have no expiresAt. Every one of them was
-// handled or went overdue long ago, so a missing deadline is one already past.
-export function deadlineOf(req: Doc<"pendingRequests">) {
-  return req.expiresAt ?? 0;
-}
-
 // Effective state is time-aware; persisted status can lag a scheduled expiry.
 // Withdrawal is deletion, so absent includes cancelled/departed requesters.
 export type RequestState =
@@ -40,7 +34,9 @@ export function effectiveState(
 ): RequestState {
   if (req === null) return { kind: "absent" };
   if (req.status !== "pending") return { kind: req.status };
-  const deadline = deadlineOf(req);
+  // Rows from before requests expired have no expiresAt. Every one of them was
+  // handled or went overdue long ago, so a missing deadline is one already past.
+  const deadline = req.expiresAt ?? 0;
   const graceUntil =
     req.approvalStartedAt === undefined
       ? 0
@@ -54,7 +50,6 @@ export function effectiveState(
   };
 }
 
-// Keep the liveness interface shared by create, queries and turn validation.
 export function isLive(req: Doc<"pendingRequests"> | null, now: number) {
   return "until" in effectiveState(req, now);
 }
