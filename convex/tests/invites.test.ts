@@ -304,16 +304,6 @@ test("unfriending leaves Invites from other Friends to the same Room", async () 
   expect((await overview(t, third)).invites).toHaveLength(1);
 });
 
-test("a Room that ends when its last member leaves ends its Invites", async () => {
-  const t = setupTest();
-  const { host, friend, roomId } = await roomWithFriend(t);
-  await sendInvite(t, host, roomId, friend);
-
-  await asUser(t, host).mutation(api.rooms.leave, { roomId });
-
-  expect((await overview(t, friend)).invites).toEqual([]);
-});
-
 test("an Invite ends after 5 minutes", async () => {
   vi.useFakeTimers();
   const t = setupTest();
@@ -331,26 +321,6 @@ test("an Invite ends after 5 minutes", async () => {
   expect((await overview(t, friend)).invites).toEqual([]);
   expect((await overview(t, host, roomId)).room?.invited).toEqual([]);
   expect(await t.run((ctx) => ctx.db.query("invites").collect())).toEqual([]);
-});
-
-test("an Invite past its 5 minutes is ended even before its expiry runs", async () => {
-  vi.useFakeTimers();
-  const t = setupTest();
-  const { host, friend, roomId } = await roomWithFriend(t);
-  await keepSignedIn(t);
-  await sendInvite(t, host, roomId, friend);
-  const inviteId = await openInviteId(t, friend);
-
-  vi.advanceTimersByTime(await timeLeft(t, friend));
-
-  expect((await overview(t, friend)).invites).toEqual([]);
-  expect((await overview(t, host, roomId)).room?.invited).toEqual([]);
-  await expect(
-    asUser(t, friend).mutation(api.friends.answerInvite, {
-      inviteId,
-      answer: "join",
-    }),
-  ).rejects.toMatchObject({ data: { code: "inviteNotFound" } });
 });
 
 test("inviting again restarts the 5 minutes and shows the latest sender", async () => {

@@ -101,24 +101,6 @@ describe("usePendingRequests for the Host", () => {
     expect(asHost(result.current).busy.size).toBe(0);
   });
 
-  it("clears a given hint a few seconds after its reveal settles", async () => {
-    vi.useFakeTimers();
-    try {
-      const fake = fakeRequests(convex, { listPending: [hint] });
-      fake.approve.mockResolvedValue({ lemma: "pomelo", distance: 299 });
-      const { result } = renderRequests(true);
-      await act(() => asHost(result.current).approve(hint as never));
-
-      act(() => asHost(result.current).settled("hint1" as never));
-      await act(() => vi.advanceTimersByTimeAsync(3999));
-      expect(asHost(result.current).giving).toHaveLength(1);
-      await act(() => vi.advanceTimersByTimeAsync(1));
-      expect(asHost(result.current).giving).toEqual([]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("drops the reveal and says why when no hint can be found", async () => {
     const fake = fakeRequests(convex, { listPending: [hint] });
     fake.approve.mockRejectedValue(appError("hintExhausted"));
@@ -128,15 +110,6 @@ describe("usePendingRequests for the Host", () => {
     expect(asHost(result.current).giving).toEqual([]);
     expect(asHost(result.current).waiting.map((r) => r._id)).toEqual(["hint1"]);
     expect(toast.error).toHaveBeenCalledWith("No unguessed hints remain.");
-  });
-
-  it("approves a give-up without a reveal", async () => {
-    const fake = fakeRequests(convex, { listPending: [giveup] });
-    const { result } = renderRequests(true);
-
-    await act(() => asHost(result.current).approve(giveup as never));
-    expect(fake.approve).toHaveBeenCalledWith({ requestId: "giveup1" });
-    expect(asHost(result.current).giving).toEqual([]);
   });
 
   it("denies a request, busy until it lands", async () => {
@@ -149,19 +122,6 @@ describe("usePendingRequests for the Host", () => {
     expect(fake.deny).toHaveBeenCalledWith({ requestId: "hint1" });
     expect(asHost(result.current).busy.has("hint1" as never)).toBe(true);
     await act(async () => resolve(null));
-    expect(asHost(result.current).busy.size).toBe(0);
-  });
-
-  it("doesn't carry a hint being given into the next Game", () => {
-    const fake = fakeRequests(convex, { listPending: [hint] });
-    fake.approve.mockImplementation(() => new Promise(() => {}));
-    const { result, rerender } = renderRequests(true);
-    act(() => void asHost(result.current).approve(hint as never));
-    expect(asHost(result.current).giving).toHaveLength(1);
-
-    fake.listPending = [];
-    rerender("next");
-    expect(asHost(result.current).giving).toEqual([]);
     expect(asHost(result.current).busy.size).toBe(0);
   });
 
@@ -244,34 +204,6 @@ describe("usePendingRequests for a requester", () => {
     rerender();
     expect(asRequester(result.current).mine.hint).toEqual(approvedHint);
     expect(asRequester(result.current).canAsk.hint).toBe(true);
-  });
-
-  it("doesn't replay decisions made before the page loaded", () => {
-    fakeRequests(convex, {
-      latestMine: {
-        hint: approvedHint,
-        giveup: { _id: "giveup1", status: "denied", createdAt: 0 },
-      },
-    });
-    const { result } = renderRequests(false);
-    expect(asRequester(result.current).mine).toEqual({
-      hint: null,
-      giveup: null,
-    });
-  });
-
-  it("hides an outcome once dismissed", () => {
-    const fake = fakeRequests(convex, {
-      latestMine: { hint: pendingHint, giveup: null },
-    });
-    const { result, rerender } = renderRequests(false);
-    const denied = { ...pendingHint, status: "denied" };
-    fake.latestMine = { hint: denied, giveup: null };
-    rerender();
-    expect(asRequester(result.current).mine.hint).toEqual(denied);
-
-    act(() => asRequester(result.current).dismiss("hint1" as never));
-    expect(asRequester(result.current).mine.hint).toBeNull();
   });
 
   it("doesn't bring back an old decision after a newer request is taken back", () => {

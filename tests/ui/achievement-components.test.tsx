@@ -1,3 +1,4 @@
+import { formatISO } from "date-fns";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AchievementUnlockQueue } from "@/app/_components/AchievementUnlockQueue";
 import {
@@ -261,7 +262,9 @@ describe("AchievementUnlockQueue", () => {
 });
 
 it("summarizes profile activity for the current year", () => {
-  const today = new Date().toISOString().slice(0, 10);
+  // The graph uses the viewer's local year, so build the date from local parts;
+  // the UTC date is already next year on the evening of December 31.
+  const today = formatISO(new Date(), { representation: "date" });
   render(<ActivityGraph days={[{ count: 2, date: today, level: 2 }]} />);
   expect(screen.getByText("Activity")).toBeVisible();
   expect(screen.getByText("2 Games")).toBeVisible();

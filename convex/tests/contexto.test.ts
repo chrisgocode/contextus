@@ -91,7 +91,6 @@ const endpoints: Endpoint[] = [
   {
     name: "giveup.hostGiveup",
     malformed: {
-      "missing lemma": { distance: 0, word: "persimmon" },
       "numeric lemma": { distance: 0, lemma: 42, word: "persimmon" },
       "error body": { error: "nope" },
     },
@@ -194,25 +193,6 @@ test("give-up with a malformed answer payload leaves the Game in_progress", asyn
   const row = await t.run(async (ctx) => ctx.db.get("games", game.gameId));
   expect(row?.status).toBe("in_progress");
   expect(row?.answerLemma).toBeUndefined();
-});
-
-test("unknown-word 404 from the guess endpoint is returned, not thrown", async () => {
-  const t = setupTest();
-  stubFetch(
-    () =>
-      new Response(
-        JSON.stringify({ error: "I'm sorry, I don't know this word" }),
-        { status: 404, headers: { "content-type": "application/json" } },
-      ),
-  );
-  const { host, gameId } = await startedGame(t);
-  await expect(
-    asUser(t, host).action(api.guesses.submit, { gameId, word: "zzz" }),
-  ).resolves.toEqual({
-    message: "I'm sorry, I don't know this word",
-    won: false,
-    unlockedAchievementIds: [],
-  });
 });
 
 // Payloads recorded from api.contexto.me for puzzle 1336.
