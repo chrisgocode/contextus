@@ -377,15 +377,16 @@ function ProfileEditor({
             onChange={handleAvatarChange}
           />
           {canEdit ? (
-            <button
-              type="button"
-              aria-label="Change profile picture"
-              className="cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-              disabled={isBusy}
-              onClick={handleAvatarClick}
-            >
-              {avatar}
-            </button>
+            <form action={handleAvatarClick} className="contents">
+              <button
+                type="submit"
+                aria-label="Change profile picture"
+                className="cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                disabled={isBusy}
+              >
+                {avatar}
+              </button>
+            </form>
           ) : (
             avatar
           )}
