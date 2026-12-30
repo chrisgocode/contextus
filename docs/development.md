@@ -27,6 +27,7 @@ Guest play works without Google credentials.
 ```bash
 bun run test          # one shot, with coverage
 bun run test:watch    # watch mode
+bunx vitest run convex/tests/guesses.test.ts    # one file, no coverage
 ```
 
 Tests use [Vitest](https://vitest.dev) with [`convex-test`](https://docs.convex.dev/testing/convex-test), which runs Convex functions against an in-memory backend in the `@edge-runtime/vm` environment. Pure logic in `convex/lib/` gets plain unit tests.
