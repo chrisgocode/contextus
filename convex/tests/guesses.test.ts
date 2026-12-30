@@ -429,10 +429,14 @@ test("submit: canonicalized input is cached, no second fetch call", async () => 
   expect(first.alreadyGuessed).toBeUndefined();
   expect(oracle.distance).toHaveBeenCalledTimes(1);
 
-  for (const user of [host, other]) {
+  // Both the word as typed and its lemma are cached.
+  for (const [user, word] of [
+    [host, "Dogs"],
+    [other, "dog"],
+  ] as const) {
     const res = await asUser(t, user).action(api.guesses.submit, {
       gameId,
-      word: "Dogs",
+      word,
     });
     expect(res).toEqual({
       lemma: "dog",
