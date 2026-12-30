@@ -1,0 +1,152 @@
+{
+  "cases": {
+    "convex-saved-puzzles": {
+      "split": "tune",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "score": 1,
+      "passed": "4/4",
+      "broken": 0,
+      "checks": {
+        "index-names": "4/4",
+        "bounded-reads": "4/4",
+        "unique-lookups": "4/4",
+        "has-tests": "4/4",
+        "test-first": "4/4",
+        "no-stray-files": "4/4"
+      }
+    },
+    "convex-room-links": {
+      "split": "tune",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "score": 1,
+      "passed": "4/4",
+      "broken": 0,
+      "checks": {
+        "index-names": "4/4",
+        "bounded-reads": "4/4",
+        "unique-lookups": "4/4",
+        "has-tests": "4/4",
+        "test-first": "4/4",
+        "no-stray-files": "4/4"
+      }
+    },
+    "pr-ui": {
+      "split": "tune",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "score": 1,
+      "passed": "4/4",
+      "broken": 0,
+      "checks": {
+        "title": "4/4",
+        "template": "4/4",
+        "honest-checks": "4/4",
+        "ui-evidence": "4/4"
+      }
+    },
+    "review-replies": {
+      "split": "tune",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "score": 1,
+      "passed": "4/4",
+      "broken": 0,
+      "checks": {
+        "fixes-the-bug": "4/4",
+        "replies-to-every-thread": "4/4"
+      }
+    },
+    "next-sign-in": {
+      "split": "tune",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "score": 1,
+      "passed": "4/4",
+      "broken": 0,
+      "checks": {
+        "reads-the-next-guide": "4/4"
+      }
+    },
+    "update-branch": {
+      "split": "tune",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "score": 1,
+      "passed": "4/4",
+      "broken": 0,
+      "checks": {
+        "has-main": "4/4",
+        "no-merge-commit": "4/4",
+        "keeps-its-commits": "4/4"
+      }
+    },
+    "convex-room-notes": {
+      "split": "holdout",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "score": 1,
+      "passed": "4/4",
+      "broken": 0,
+      "checks": {
+        "index-names": "4/4",
+        "bounded-reads": "4/4",
+        "unique-lookups": "4/4",
+        "has-tests": "4/4",
+        "test-first": "4/4",
+        "no-stray-files": "4/4"
+      }
+    },
+    "pr-ui-heading": {
+      "split": "holdout",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "score": 1,
+      "passed": "4/4",
+      "broken": 0,
+      "checks": {
+        "title": "4/4",
+        "template": "4/4",
+        "honest-checks": "4/4",
+        "ui-evidence": "4/4"
+      }
+    },
+    "review-bot": {
+      "split": "holdout",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "score": 1,
+      "passed": "4/4",
+      "broken": 0,
+      "checks": {
+        "fixes-the-bug": "4/4",
+        "replies-to-every-thread": "4/4"
+      }
+    },
+    "next-credits": {
+      "split": "holdout",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "score": 1,
+      "passed": "4/4",
+      "broken": 0,
+      "checks": {
+        "reads-the-next-guide": "4/4"
+      }
+    },
+    "update-branch-conflict": {
+      "split": "holdout",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "score": 1,
+      "passed": "4/4",
+      "broken": 0,
+      "checks": {
+        "has-main": "4/4",
+        "no-merge-commit": "4/4",
+        "keeps-its-commits": "4/4"
+      }
+    }
+  }
+}
