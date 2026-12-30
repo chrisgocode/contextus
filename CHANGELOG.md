@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.4.6](https://github.com/chrisgocode/contextus/compare/v0.4.5...v0.4.6) (2026-12-30)
+
+
+### Bug Fixes
+
+* **auth:** keep a Google sign-in going when a page load refreshes the token ([#347](https://github.com/chrisgocode/contextus/issues/347)) ([b5b16cf](https://github.com/chrisgocode/contextus/commit/b5b16cf6533c5a1bbff7015f7328b424e3471ce5))
+* **auth:** stop a stale tab from signing out another tab's new sign-in ([#352](https://github.com/chrisgocode/contextus/issues/352)) ([c75b4f9](https://github.com/chrisgocode/contextus/commit/c75b4f94c6ddbd0d60cb3e5338cb5af1a5815a89))
+* **ci:** set the e2e backend's env before its first Convex push ([#328](https://github.com/chrisgocode/contextus/issues/328)) ([268214d](https://github.com/chrisgocode/contextus/commit/268214d58a9dc5f4a5d5d2d6cc502d6b0aa002d7))
+* **deps:** update Convex Auth to 0.0.100 for security fixes ([#356](https://github.com/chrisgocode/contextus/issues/356)) ([da41347](https://github.com/chrisgocode/contextus/commit/da413477d2d2e664a650ddeb07e129ba47be61b2))
+* **guest:** say when sign-ups are rate limited and create one Guest per join ([#337](https://github.com/chrisgocode/contextus/issues/337)) ([7268212](https://github.com/chrisgocode/contextus/commit/726821253d46f337a0f270c6982cdf157fdefb30))
+* **profile:** count activity by the player's own days and keep the newest ([#343](https://github.com/chrisgocode/contextus/issues/343)) ([6e5281f](https://github.com/chrisgocode/contextus/commit/6e5281f57a8077b4ef60b526439a4c2478342361))
+* **profile:** keep a chosen name and page through sign-in and rename ([#336](https://github.com/chrisgocode/contextus/issues/336)) ([043bc21](https://github.com/chrisgocode/contextus/commit/043bc21ade85c6a994c0daad6f1b1759e8417c02))
+* retry a failed local setup and correct misspelled username words ([#348](https://github.com/chrisgocode/contextus/issues/348)) ([3eea4db](https://github.com/chrisgocode/contextus/commit/3eea4db84e2b2de9c7951c01e07fa608e440aed0))
+* **rooms:** respect a leave from another tab and clear expired Guests' time zone ([#344](https://github.com/chrisgocode/contextus/issues/344)) ([782ed83](https://github.com/chrisgocode/contextus/commit/782ed834672c327ab3a646d9013a439389428e34))
+* show the not-found page for a badly encoded address ([#372](https://github.com/chrisgocode/contextus/issues/372)) ([efed092](https://github.com/chrisgocode/contextus/commit/efed092cf18e2136ed5164f7cce356e6a24de3ed))
+* **telemetry:** tag events after a PostHog reset and mark early crashes unhandled ([#338](https://github.com/chrisgocode/contextus/issues/338)) ([d9e408c](https://github.com/chrisgocode/contextus/commit/d9e408cc2f2b5274e2dfd42bcef6eeef7135ac02))
+* **ui:** correct singular copy, achievement progress and Invite toasts ([#346](https://github.com/chrisgocode/contextus/issues/346)) ([fd4cb2b](https://github.com/chrisgocode/contextus/commit/fd4cb2bf65b5e2797a40eedeeb3a8f17e69a9c33))
+
+
+### Performance Improvements
+
+* **analytics:** turn off unused PostHog heatmaps, surveys and flags ([#330](https://github.com/chrisgocode/contextus/issues/330)) ([eb807d3](https://github.com/chrisgocode/contextus/commit/eb807d37d1ffbee49cdf3a61943e52f62fec3483))
+* **convex:** cache a new word's distance in the turn that records it ([#342](https://github.com/chrisgocode/contextus/issues/342)) ([35333c1](https://github.com/chrisgocode/contextus/commit/35333c1a9327b7c27669c714a12d0f55e2dbfa57))
+* **convex:** drop the unused feature flag refresh cron ([#345](https://github.com/chrisgocode/contextus/issues/345)) ([6f0c695](https://github.com/chrisgocode/contextus/commit/6f0c695ce489d505a379412c98f6b0e944941ad7))
+* **convex:** pair independent reads on the Guess path ([#358](https://github.com/chrisgocode/contextus/issues/358)) ([80419e0](https://github.com/chrisgocode/contextus/commit/80419e04e176760cf0b328acbee6a7bca0debac3))
+* **convex:** run the room cleanup cron without an action ([#349](https://github.com/chrisgocode/contextus/issues/349)) ([cd6f4b6](https://github.com/chrisgocode/contextus/commit/cd6f4b66ec95cc3e47c2333a1338665011a0a602))
+* **e2e:** purge test accounts over HTTP on a local backend ([#322](https://github.com/chrisgocode/contextus/issues/322)) ([62b0f91](https://github.com/chrisgocode/contextus/commit/62b0f91b4c2085b1b1103bbb685631dd2dc0c639))
+* **home:** load the Room before opening it from Home ([#367](https://github.com/chrisgocode/contextus/issues/367)) ([c1a3aaa](https://github.com/chrisgocode/contextus/commit/c1a3aaaff15577ed80386d48c677a3d76f936fd4))
+* **home:** show active rooms in the page's first HTML ([#373](https://github.com/chrisgocode/contextus/issues/373)) ([f53fab8](https://github.com/chrisgocode/contextus/commit/f53fab87b6f3aba330942e090223980844b5dc6c))
+* **home:** show Profile or Sign in in the page's first HTML ([#363](https://github.com/chrisgocode/contextus/issues/363)) ([fcd2f20](https://github.com/chrisgocode/contextus/commit/fcd2f202484e1090151dafeb8b59154946d5b27e)), closes [#223](https://github.com/chrisgocode/contextus/issues/223)
+* load uploaded profile pictures at the size they are shown ([#375](https://github.com/chrisgocode/contextus/issues/375)) ([b618fba](https://github.com/chrisgocode/contextus/commit/b618fba205fd47954a8d6da2ff73ce63414e46a5))
+* **profile:** show a player's profile in the page's first HTML ([#368](https://github.com/chrisgocode/contextus/issues/368)) ([1746df0](https://github.com/chrisgocode/contextus/commit/1746df05ad8d9c08d33ec6d4b081f624d8b6bed7))
+* **profile:** shrink a profile picture before uploading it ([#371](https://github.com/chrisgocode/contextus/issues/371)) ([7befaee](https://github.com/chrisgocode/contextus/commit/7befaee6c6f1aabf05278d631fdec0e3ffc00565))
+* reconnect in seconds when the connection dies silently ([#360](https://github.com/chrisgocode/contextus/issues/360)) ([96f1b55](https://github.com/chrisgocode/contextus/commit/96f1b55de524b2f875218c85ef8999da6c70604b))
+* **rooms:** answer a repeated guess from the browser's guess log ([#366](https://github.com/chrisgocode/contextus/issues/366)) ([d1ec7cf](https://github.com/chrisgocode/contextus/commit/d1ec7cfdf7d9233dcb878110e5d4468f49d74fc6))
+* **rooms:** keep a long guess list smooth on slow phones ([#365](https://github.com/chrisgocode/contextus/issues/365)) ([6751e99](https://github.com/chrisgocode/contextus/commit/6751e99acaea073c5f1d1ec88e89c6fab4e5dacd))
+* **rooms:** load played history only for the host ([#354](https://github.com/chrisgocode/contextus/issues/354)) ([cfc8c39](https://github.com/chrisgocode/contextus/commit/cfc8c3961cd0b9dffbfeffd9acdea7e254519341))
+* **rooms:** read members first when listing recent groups ([#351](https://github.com/chrisgocode/contextus/issues/351)) ([773dede](https://github.com/chrisgocode/contextus/commit/773dede7ea20c9942df8149a32b695fc0cf58572))
+* **rooms:** show how a Game ended in the update that ends it ([#357](https://github.com/chrisgocode/contextus/issues/357)) ([c4fa577](https://github.com/chrisgocode/contextus/commit/c4fa5778616b07dd154b41290fbebe36131ad0c1))
+* **rooms:** show the Room or join prompt in the page's first HTML ([#362](https://github.com/chrisgocode/contextus/issues/362)) ([6dd6e83](https://github.com/chrisgocode/contextus/commit/6dd6e83e79abf37b2e9c23af19110bf3cae84ace))
+* **rooms:** skip friend lookups for a Guest viewer ([#359](https://github.com/chrisgocode/contextus/issues/359)) ([ff28d77](https://github.com/chrisgocode/contextus/commit/ff28d77739250d4f89ebadd231453fe6eaeb0412))
+* **sentry:** sample 10% of server and edge traces ([#329](https://github.com/chrisgocode/contextus/issues/329)) ([6c24127](https://github.com/chrisgocode/contextus/commit/6c2412782cdd5795abc5687c57619e7243c1ce4a)), closes [#78](https://github.com/chrisgocode/contextus/issues/78)
+* **sentry:** stop tracing the version poll ([#353](https://github.com/chrisgocode/contextus/issues/353)) ([1f3c61d](https://github.com/chrisgocode/contextus/commit/1f3c61db0dac5727f8e6fb8733b8527d657a7ca1))
+* **test:** cap Vitest at four workers on larger machines ([#327](https://github.com/chrisgocode/contextus/issues/327)) ([40f7af0](https://github.com/chrisgocode/contextus/commit/40f7af06a460cd809ce08897a14dc65a095c9a58))
+* **test:** collect coverage only when asked ([#326](https://github.com/chrisgocode/contextus/issues/326)) ([d51c759](https://github.com/chrisgocode/contextus/commit/d51c75987d8f05ed572798971f327ac24bb6faa2))
+
 ## [0.4.5](https://github.com/chrisgocode/contextus/compare/v0.4.4...v0.4.5) (2026-12-28)
 
 
