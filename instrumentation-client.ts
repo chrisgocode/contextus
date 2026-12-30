@@ -14,8 +14,9 @@ import { loadPosthog } from "@/lib/posthog-client";
 const posthogToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN;
 const posthogEnvironment = process.env.NEXT_PUBLIC_POSTHOG_ENVIRONMENT;
 if (posthogEnvironment && posthogToken) {
-  // Pageviews only: interaction capture, replay, and errors (Sentry's job)
-  // stay off. Loaded on idle like Sentry below.
+  // Pageviews and web vitals only: interaction capture, heatmaps, surveys,
+  // flags, replay, and errors (Sentry's job) are off in lib/posthog-client.ts.
+  // Loaded on idle like Sentry below.
   const start = () => {
     // Analytics is best-effort and must never break the page.
     void loadPosthog().catch(() => {});
