@@ -1,5 +1,7 @@
 import rateLimiter from "@convex-dev/rate-limiter/convex.config.js";
-import posthog from "@posthog/convex/convex.config.js";
+// The events-only variant leaves out the default component's 5-minute cron and
+// tables, which only serve local feature flags, and nothing here uses those.
+import posthog from "@posthog/convex/events-only/convex.config.js";
 import { defineApp } from "convex/server";
 import { v } from "convex/values";
 
