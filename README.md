@@ -31,25 +31,22 @@ bun run dev
 
 ### Environment variables
 
-| Variable                            | Where                                        | Required for       | Notes                                                                                         |
-| ----------------------------------- | -------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_CONVEX_URL`            | `.env.local`                                 | Everything         | Written automatically by `convex dev`                                                         |
-| `AUTH_GOOGLE_ID`                    | Convex dashboard env vars                    | Google sign-in     | OAuth client ID. Guest play works without it                                                  |
-| `AUTH_GOOGLE_SECRET`                | Convex dashboard env vars                    | Google sign-in     | OAuth client secret                                                                           |
-| `E2E_TEST`                          | Convex env (`npx convex env set E2E_TEST 1`) | E2E tests          | Enables password auth, short guest lifetimes, and a fake word oracle. Never set in production |
-| `E2E_PASSWORD`                      | `.env.local`                                 | E2E tests          | Password for the generated test accounts                                                      |
-| `CONVEX_DEPLOY_KEY`                 | GitHub secrets                               | Production deploys | See [development guide](docs/development.md#deployment)                                       |
-| `VERCEL_TOKEN`                      | GitHub secrets                               | Production deploys | Plus `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` as GitHub variables                              |
-| `CONVEX_PREVIEW_DEPLOY_KEY`         | GitHub secrets                               | PR previews        | Convex preview deploy key. See [PR previews](docs/development.md#pr-previews)                 |
-| `PREVIEW_OAUTH_STATE_SECRET`        | GitHub secrets, production Convex env        | PR previews        | Signs the state that routes Google sign-in back to a preview. Never set on previews           |
-| `PREVIEW_OAUTH_CALLBACK_URL`        | Convex default env vars (Preview)            | PR previews        | Production's forwarder URL. Never set in production                                           |
-| `PREVIEW_OAUTH_STATE`               | Set by the Preview workflow                  | PR previews        | Signed per preview by CI. Never set by hand                                                   |
-| `RELEASE_PLEASE_TOKEN`              | GitHub secrets                               | Release PRs        | Fine-grained PAT: contents and pull requests read/write                                       |
-| `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` | Vercel env vars                              | Browser analytics  | PostHog project token. Analytics loads only on production and preview deployments             |
-| `POSTHOG_PROJECT_TOKEN`             | Convex env                                   | All deployments    | Use `disabled` in dev and e2e; set the PostHog project token in production and preview        |
-| `POSTHOG_ENVIRONMENT`               | Convex env                                   | Analytics          | `production` or `preview`; leave unset in dev and e2e                                         |
+| Variable                            | Where                                        | Required for       | Notes                                                                                                                           |
+| ----------------------------------- | -------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_CONVEX_URL`            | `.env.local`                                 | Everything         | Written automatically by `convex dev`                                                                                           |
+| `AUTH_GOOGLE_ID`                    | Convex dashboard env vars                    | Google sign-in     | OAuth client ID. Guest play works without it                                                                                    |
+| `AUTH_GOOGLE_SECRET`                | Convex dashboard env vars                    | Google sign-in     | OAuth client secret                                                                                                             |
+| `E2E_TEST`                          | Convex env (`npx convex env set E2E_TEST 1`) | E2E tests          | Enables password auth, short guest lifetimes, and a fake word oracle. Never set in production                                   |
+| `E2E_PASSWORD`                      | `.env.local`                                 | E2E tests          | Password for the generated test accounts                                                                                        |
+| `CONVEX_DEPLOY_KEY`                 | GitHub secrets                               | Production deploys | See [development guide](docs/development.md#deployment)                                                                         |
+| `VERCEL_TOKEN`                      | GitHub secrets                               | Production deploys | Plus `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` as GitHub variables                                                                |
+| `CONVEX_PREVIEW_DEPLOY_KEY`         | GitHub secrets                               | PR previews        | For the other settings see [PR previews](docs/development.md#pr-previews). Never set `PREVIEW_OAUTH_CALLBACK_URL` in production |
+| `RELEASE_PLEASE_TOKEN`              | GitHub secrets                               | Release PRs        | Fine-grained PAT: contents and pull requests read/write                                                                         |
+| `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` | Vercel env vars                              | Browser analytics  | PostHog project token. Analytics loads only on production and preview deployments                                               |
+| `POSTHOG_PROJECT_TOKEN`             | Convex env                                   | All deployments    | Use `disabled` in dev and e2e; set the PostHog project token in production and preview                                          |
+| `POSTHOG_ENVIRONMENT`               | Convex env                                   | Analytics          | `production` or `preview`; leave unset in dev and e2e                                                                           |
 
-See [`.env.example`](.env.example) for the full list.
+See [`.env.example`](.env.example) for a local template.
 
 Before the first local Convex push, run `npx convex env set POSTHOG_PROJECT_TOKEN disabled` on your dev deployment. The `POSTHOG_ENVIRONMENT` gate keeps local analytics off.
 
@@ -62,9 +59,9 @@ Before the first local Convex push, run `npx convex env set POSTHOG_PROJECT_TOKE
 | `bun run test:watch`   | Vitest in watch mode                         |
 | `bun run test:e2e`     | Playwright end-to-end tests                  |
 | `bun run test:e2e:ui`  | Playwright UI mode                           |
-| `bun run lint`         | ESLint                                       |
+| `bun run lint`         | oxlint                                       |
 | `bun run typecheck`    | Next.js route types + `tsc --noEmit`         |
-| `bun run format:check` | Prettier check                               |
+| `bun run format:check` | oxfmt check                                  |
 | `bun run build`        | Production build                             |
 
 ## Tech stack
@@ -81,7 +78,7 @@ Before the first local Convex push, run `npx convex env set POSTHOG_PROJECT_TOKE
 Bug reports and ideas go in [GitHub Issues](https://github.com/chrisgocode/contextus/issues). For code changes:
 
 - Commits and PR titles follow [Conventional Commits](https://www.conventionalcommits.org). A Husky hook enforces this.
-- The pre-commit hook runs lint and a Prettier check. CI also runs typecheck and tests.
+- The pre-commit hook runs lint and a format check. CI also runs typecheck and tests.
 - Changes to Convex functions should come with tests. See [Testing](docs/development.md#testing).
 
 More detail is in the [development guide](docs/development.md#contributing).

@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest commit on `main` (the deployed version) receives security fixes.
+Only the latest release (the deployed version) receives security fixes.
 
 ## Reporting a vulnerability
 
