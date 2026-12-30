@@ -1,6 +1,7 @@
 import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { appError } from "@/convex/lib/errors";
+import { MAX_NAME_LENGTH } from "@/convex/lib/nameLimits";
 import { ProfileClient } from "@/app/(app)/user/[username]/_components/ProfileClient";
 import UserProfilePage from "@/app/(app)/user/[username]/page";
 import {
@@ -185,6 +186,37 @@ describe("ProfileClient", () => {
     expect(
       screen.queryByRole("button", { name: "Save" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps showing the profile when the old username stops resolving mid-rename", async () => {
+    const pending = deferred<null>();
+    mocks.updateProfile.mockReturnValue(pending.promise);
+    const user = userEvent.setup();
+    const { rerender } = render(<ProfileClient username="alex" />);
+    await user.click(screen.getByRole("button", { name: "Edit Profile" }));
+    await user.clear(screen.getByLabelText("Username"));
+    await user.type(screen.getByLabelText("Username"), "NewAlex");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    // The save has landed, so nobody is called alex, but /user/newalex hasn't
+    // loaded yet.
+    mocks.useQuery.mockReturnValue(null);
+    rerender(<ProfileClient username="alex" />);
+    await act(async () => pending.resolve(null));
+
+    expect(mocks.notFound).not.toHaveBeenCalled();
+    expect(mocks.replace).toHaveBeenCalledWith("/user/newalex");
+    expect(screen.getByRole("heading", { name: "Alex Doe" })).toBeVisible();
+  });
+
+  it("limits how long a name can be typed", async () => {
+    const user = userEvent.setup();
+    render(<ProfileClient username="alex" />);
+    await user.click(screen.getByRole("button", { name: "Edit Profile" }));
+    expect(screen.getByLabelText("Name")).toHaveAttribute(
+      "maxLength",
+      String(MAX_NAME_LENGTH),
+    );
   });
 
   it("preserves the draft when opening the avatar picker during editing", async () => {

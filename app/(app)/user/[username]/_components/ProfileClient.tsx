@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { MAX_NAME_LENGTH } from "@/convex/lib/nameLimits";
 import { runMutation } from "@/lib/report-error";
 import { Achievements } from "./Achievements";
 import { ActivityGraph } from "./ActivityGraph";
@@ -64,13 +65,36 @@ export function ProfileSkeleton() {
   );
 }
 
+type LoadedProfile = {
+  profile: NonNullable<FunctionReturnType<typeof api.users.getByUsername>>;
+  activityGraph: NonNullable<
+    FunctionReturnType<typeof api.users.getActivityGraph>
+  >;
+  achievementState: NonNullable<
+    FunctionReturnType<typeof api.achievements.listForProfile>
+  >;
+};
+
 export function ProfileClient({ username }: { username: string }) {
   const router = useRouter();
-  const profile = useQuery(api.users.getByUsername, { username });
-  const activityGraph = useQuery(api.users.getActivityGraph, { username });
-  const achievementState = useQuery(api.achievements.listForProfile, {
+  const loadedProfile = useQuery(api.users.getByUsername, { username });
+  const loadedGraph = useQuery(api.users.getActivityGraph, { username });
+  const loadedAchievements = useQuery(api.achievements.listForProfile, {
     username,
   });
+  // The profile as it was when the viewer saved a new username. This page's
+  // queries find nobody by the old one until the new address loads.
+  const [renaming, setRenaming] = useState<
+    (LoadedProfile & { from: string }) | null
+  >(null);
+  const { profile, activityGraph, achievementState } =
+    renaming?.from === username
+      ? renaming
+      : {
+          profile: loadedProfile,
+          activityGraph: loadedGraph,
+          achievementState: loadedAchievements,
+        };
   useEffect(() => {
     if (
       profile === undefined ||
@@ -102,6 +126,13 @@ export function ProfileClient({ username }: { username: string }) {
       loadedProfile={profile}
       activityGraph={activityGraph}
       achievementState={achievementState}
+      onRenaming={(saving) =>
+        setRenaming(
+          saving
+            ? { from: username, profile, activityGraph, achievementState }
+            : null,
+        )
+      }
     />
   );
 }
@@ -128,16 +159,13 @@ function ProfileEditor({
   loadedProfile,
   activityGraph,
   achievementState,
+  onRenaming,
 }: {
-  loadedProfile: NonNullable<
-    FunctionReturnType<typeof api.users.getByUsername>
-  >;
-  activityGraph: NonNullable<
-    FunctionReturnType<typeof api.users.getActivityGraph>
-  >;
-  achievementState: NonNullable<
-    FunctionReturnType<typeof api.achievements.listForProfile>
-  >;
+  loadedProfile: LoadedProfile["profile"];
+  activityGraph: LoadedProfile["activityGraph"];
+  achievementState: LoadedProfile["achievementState"];
+  // Called with true before a new username is saved, and false if that fails.
+  onRenaming: (saving: boolean) => void;
 }) {
   const router = useRouter();
   const generateUploadUrl = useMutation(
@@ -267,6 +295,8 @@ function ProfileEditor({
     const request = Symbol("profile save");
     inFlight.current = request;
     const isCurrent = () => inFlight.current === request;
+    const nextUsername = trimmedUsername.toLowerCase();
+    const isRename = nextUsername !== loadedProfile.username;
     let stage: SaveStage = draft.avatar === null ? "persist" : "upload-url";
     setState({ stage, draft });
     const result = await runMutation(
@@ -294,6 +324,7 @@ function ProfileEditor({
         if (!isCurrent()) return;
         stage = "persist";
         setState({ stage, draft });
+        if (isRename) onRenaming(true);
         await updateProfile({
           name: trimmedName,
           username: trimmedUsername,
@@ -309,6 +340,7 @@ function ProfileEditor({
     if (!isCurrent()) return;
     if (!result.ok) {
       inFlight.current = null;
+      onRenaming(false);
       setState({
         stage: "failed",
         draft,
@@ -319,9 +351,8 @@ function ProfileEditor({
     }
     // Success releases the preview through its sole effect owner. Keep the claim
     // until the next edit session so repeated submit events cannot persist twice.
-    const nextUsername = trimmedUsername.toLowerCase();
     if (fileInputRef.current) fileInputRef.current.value = "";
-    if (nextUsername !== loadedProfile.username) {
+    if (isRename) {
       setState({ stage: "navigating", username: nextUsername });
       router.replace(`/user/${nextUsername}`);
     } else {
@@ -383,6 +414,7 @@ function ProfileEditor({
                   onChange={(event) => changeDraft("name", event.target.value)}
                   disabled={isBusy}
                   autoComplete="name"
+                  maxLength={MAX_NAME_LENGTH}
                 />
                 <label
                   htmlFor={usernameInputId}

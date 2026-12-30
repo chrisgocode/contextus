@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import { expireGuest } from "../lib/accountLifecycle";
+import { MAX_NAME_LENGTH } from "../lib/nameLimits";
 import { backfillMissingUsernames } from "../users";
 import {
   asUser,
@@ -270,6 +271,29 @@ test("registered users can upload and read a profile image", async () => {
     username: "avataruser",
   });
   expect(profile?.image).toMatch(/^https?:\/\/.*\/api\/storage\//);
+});
+
+test("updateProfile limits a new name but still saves a longer stored one", async () => {
+  const t = setupTest();
+  const storedName = "x".repeat(MAX_NAME_LENGTH + 1);
+  const user = await seedUser(t, { name: storedName });
+  const save = (name: string, username: string) =>
+    asUser(t, user).mutation(api.users.updateProfile, { name, username });
+
+  await expect(
+    save("y".repeat(MAX_NAME_LENGTH + 1), "newname"),
+  ).rejects.toMatchObject({ data: { code: "nameTooLong" } });
+
+  // An account named before the limit can still change its username.
+  await save(storedName, "newname");
+  expect(
+    await t.run(async (ctx) => await ctx.db.get("users", user)),
+  ).toMatchObject({ name: storedName, username: "newname" });
+
+  await save("y".repeat(MAX_NAME_LENGTH), "newname");
+  expect(
+    (await t.run(async (ctx) => await ctx.db.get("users", user)))?.name,
+  ).toHaveLength(MAX_NAME_LENGTH);
 });
 
 test("updateProfile rejects oversized and non-raster avatar uploads", async () => {
