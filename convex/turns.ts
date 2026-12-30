@@ -40,6 +40,7 @@ import { getOrCreateHistory } from "./lib/playerHistory";
 import { enforceRateLimit } from "./lib/rateLimits";
 import { noteGuessActivity, touchRoomActivity } from "./lib/roomMembership";
 import {
+  cacheDistance,
   type ContextoRequest,
   type DistanceResult,
   findCachedDistance,
@@ -212,6 +213,8 @@ export const _apply = internalMutation({
         kind: v.literal("guess"),
         lemma: v.string(),
         distance: v.number(),
+        // The word as typed, when Contexto had to be asked for its distance.
+        uncachedInput: v.optional(v.string()),
       }),
       v.object({
         kind: v.literal("hint"),
@@ -230,6 +233,15 @@ export const _apply = internalMutation({
       turn.kind,
       requestId,
     );
+    // Duplicates are cached too: the word may be a new alias of a guessed lemma.
+    if (turn.kind === "guess" && turn.uncachedInput !== undefined) {
+      await cacheDistance(ctx, {
+        contextoGameId: game.contextoGameId,
+        input: turn.uncachedInput,
+        lemma: turn.lemma,
+        distance: turn.distance,
+      });
+    }
     const outcome =
       turn.kind === "giveup"
         ? await applyGiveup(ctx, game, turn.answerLemma, userId)
@@ -595,7 +607,11 @@ async function performGuess(
   const score = { lemma, distance };
   const result: ApplyResult = await ctx.runMutation(internal.turns._apply, {
     gameId,
-    turn: { kind: "guess", ...score },
+    turn: {
+      kind: "guess",
+      ...score,
+      uncachedInput: scored.uncached ? input : undefined,
+    },
   });
   if (result.status === "duplicate") {
     return { kind: "duplicate", score };

@@ -302,6 +302,11 @@ test("a Guess is rejected when the Game ends while Contexto is scoring it", asyn
   const { game, guesses } = await snapshot(t, gameId);
   expect(game?.status).toBe("given_up");
   expect(guesses).toEqual([]);
+  // The distance is cached in the turn's own transaction, so it goes too.
+  const cached = await t.run(async (ctx) =>
+    ctx.db.query("wordDistances").collect(),
+  );
+  expect(cached).toEqual([]);
 });
 
 test("a give-up is rejected when the Game is won while Contexto is answering", async () => {

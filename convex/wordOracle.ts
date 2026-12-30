@@ -4,6 +4,7 @@ import {
   env,
   internalMutation,
   type ActionCtx,
+  type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
 import type { EventProperties } from "./analytics";
@@ -33,6 +34,10 @@ export type WordOracle = {
 // wordDistances and unknownWords caches when the caller found them there.
 // Failures throw, so they never reach either cache.
 export type ContextoRequest = EventProperties<"contexto_request">;
+
+// `uncached` marks a distance Contexto was just asked for, so the caller can
+// cache it. Never set for made-up e2e scores.
+type LookedUpDistance = DistanceResult & { uncached?: true };
 
 type DistanceLookup = {
   // What `findCachedDistance` found, and how long that took.
@@ -82,7 +87,7 @@ export function puzzleWordOracle(
       distance: async (
         word: string,
         { beforeRequest }: DistanceLookup,
-      ): Promise<DistanceResult> => {
+      ): Promise<LookedUpDistance> => {
         await beforeRequest();
         return await e2eWordOracle.distance(contextoGameId, word);
       },
@@ -94,7 +99,7 @@ export function puzzleWordOracle(
     async distance(
       word: string,
       { cached, lookupMs, beforeRequest }: DistanceLookup,
-    ): Promise<DistanceResult> {
+    ): Promise<LookedUpDistance> {
       if (cached !== null) {
         onRequest({
           endpoint: "distance",
@@ -110,21 +115,16 @@ export function puzzleWordOracle(
         () => contextoOracle.distance(contextoGameId, word),
         (result) => (result.ok ? "ok" : "unknown_word"),
       );
-      if (result.ok) {
-        await ctx.runMutation(internal.wordOracle._cacheDistance, {
-          contextoGameId,
-          input: word,
-          lemma: result.lemma,
-          distance: result.distance,
-        });
-      } else {
+      // A known word is cached by `_apply`, so the player doesn't wait on a
+      // mutation of its own for it.
+      if (!result.ok) {
         await ctx.runMutation(internal.wordOracle._cacheUnknownWord, {
           contextoGameId,
           word,
           error: result.error,
         });
       }
-      return result;
+      return { ...result, uncached: true };
     },
 
     async tip(distance: number): Promise<ScoredLemma> {
@@ -222,6 +222,35 @@ export const _cacheUnknownWord = internalMutation({
 
 // Stores the canonical lemma's distance and, when Contexto canonicalized the
 // input (e.g. "dogs" -> "dog"), an alias row keyed by the raw input.
+export async function cacheDistance(
+  ctx: MutationCtx,
+  {
+    contextoGameId,
+    input,
+    lemma,
+    distance,
+  }: ScoredLemma & { contextoGameId: number; input: string },
+) {
+  const rows = [
+    { lemma, distance },
+    ...(input === lemma
+      ? []
+      : [{ lemma: input, distance, canonicalLemma: lemma }]),
+  ];
+  for (const row of rows) {
+    const existing = await ctx.db
+      .query("wordDistances")
+      .withIndex("by_game_lemma", (q) =>
+        q.eq("contextoGameId", contextoGameId).eq("lemma", row.lemma),
+      )
+      .unique();
+    if (existing === null) {
+      await ctx.db.insert("wordDistances", { contextoGameId, ...row });
+    }
+  }
+}
+
+// For hint tips. Guesses are cached by `_apply`.
 export const _cacheDistance = internalMutation({
   args: {
     contextoGameId: v.number(),
@@ -229,24 +258,8 @@ export const _cacheDistance = internalMutation({
     lemma: v.string(),
     distance: v.number(),
   },
-  handler: async (ctx, { contextoGameId, input, lemma, distance }) => {
-    const rows = [
-      { lemma, distance },
-      ...(input === lemma
-        ? []
-        : [{ lemma: input, distance, canonicalLemma: lemma }]),
-    ];
-    for (const row of rows) {
-      const existing = await ctx.db
-        .query("wordDistances")
-        .withIndex("by_game_lemma", (q) =>
-          q.eq("contextoGameId", contextoGameId).eq("lemma", row.lemma),
-        )
-        .unique();
-      if (existing === null) {
-        await ctx.db.insert("wordDistances", { contextoGameId, ...row });
-      }
-    }
+  handler: async (ctx, args) => {
+    await cacheDistance(ctx, args);
     return null;
   },
 });

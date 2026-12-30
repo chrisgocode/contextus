@@ -26,6 +26,17 @@ async function startedGame(t: ReturnType<typeof setupTest>) {
   return { host, other, roomId, gameId };
 }
 
+test("guessing a hinted word doesn't ask Contexto for its distance", async () => {
+  const t = setupTest();
+  const oracle = fakeWordOracle({ tips: { 1336: { 299: "pomelo" } } });
+  const { host, gameId } = await startedGame(t);
+  await asUser(t, host).action(api.hints.hostHint, { gameId });
+  await expect(
+    asUser(t, host).action(api.guesses.submit, { gameId, word: "pomelo" }),
+  ).resolves.toMatchObject({ distance: 299, alreadyGuessed: true });
+  expect(oracle.distance).not.toHaveBeenCalled();
+});
+
 test("approve attributes hint to requester and marks request approved", async () => {
   const t = setupTest();
   fakeWordOracle({ tips: { 1336: { 299: "pomelo" } } });

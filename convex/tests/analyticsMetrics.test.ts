@@ -162,7 +162,7 @@ test("a cache write failure is not reported as Contexto being unavailable", asyn
   const { t, host, gameId, capture } = await game();
   await expect(
     asUser(t, host).action(api.guesses.submit, { gameId, word: "orange" }),
-  ).rejects.toThrow("Validator error: Expected `number`");
+  ).rejects.toThrow("Validator error");
   const events = capture.mock.calls.map(([, event]) => event);
   expect(
     events.filter((event) => event.event === "contexto_request"),
