@@ -629,7 +629,7 @@ function MyRooms() {
               {r.code}
             </span>
             <Button asChild className="h-11 w-full sm:w-auto sm:min-w-36">
-              <a href={`/r/${r.code}`}>Join</a>
+              <Link href={roomPath(r.code)}>Join</Link>
             </Button>
           </li>
         ))}

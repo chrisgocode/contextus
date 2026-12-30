@@ -273,6 +273,24 @@ describe("InviteToasts", () => {
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/r/ABCDEF"));
   });
 
+  it("doesn't show a dismissed toast again after a page outside the app, until it is re-sent", async () => {
+    const expiresAt = Date.now() + 90_000;
+    mocks.useQuery.mockReturnValue([invite(expiresAt)]);
+    const first = render(<InviteToasts />);
+    await waitFor(() => expect(toast.custom).toHaveBeenCalledTimes(1));
+    renderLastToast();
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    first.unmount();
+
+    const { rerender } = render(<InviteToasts />);
+    await act(async () => {});
+    expect(toast.custom).toHaveBeenCalledTimes(1);
+
+    mocks.useQuery.mockReturnValue([invite(expiresAt + 1)]);
+    rerender(<InviteToasts />);
+    await waitFor(() => expect(toast.custom).toHaveBeenCalledTimes(2));
+  });
+
   it("dismissing the toast doesn't decline the Invite", async () => {
     mocks.useQuery.mockReturnValue([invite()]);
     const { rerender } = render(<InviteToasts />);

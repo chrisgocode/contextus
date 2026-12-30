@@ -61,6 +61,6 @@ test("Home, an active game and a profile have no serious a11y violations", async
 
   await host.page.goto("/");
   await host.page.getByRole("button", { name: "Profile" }).click();
-  await expect(host.page.getByText(/^\d+ Games$/)).toBeVisible();
+  await expect(host.page.getByText(/^\d+ Games?$/)).toBeVisible();
   expect(await seriousViolations(host.page)).toEqual([]);
 });
