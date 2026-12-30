@@ -8,7 +8,7 @@ test("updates a profile and exposes only its public fields", async ({
   const username = `e2e${Date.now().toString(36)}`;
 
   await user.page.goto("/");
-  await user.page.getByRole("button", { name: "Profile" }).click();
+  await user.page.getByRole("link", { name: "Profile" }).click();
   await expect(user.page).toHaveURL(/\/user\/[a-z0-9]+$/);
 
   await user.page.getByRole("button", { name: "Edit Profile" }).click();
