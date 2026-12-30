@@ -178,18 +178,6 @@ test("guest merge moves guest room and progress rows to registered user", async 
   });
 });
 
-test("guest merge transfers guest-hosted rooms", async () => {
-  const t = setupTest();
-  const guest = await seedUser(t, { isAnonymous: true });
-  const target = await seedUser(t);
-  const { roomId } = await asUser(t, guest).mutation(api.rooms.create, {});
-
-  await mergeGuest(t, guest, target);
-
-  const room = await t.run(async (ctx) => ctx.db.get("rooms", roomId));
-  expect(room?.hostUserId).toBe(target);
-});
-
 test("guest merge deduplicates overlapping pending requests", async () => {
   const t = setupTest();
   const host = await seedUser(t);

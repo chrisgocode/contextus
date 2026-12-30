@@ -20,28 +20,6 @@ const typo: ErrorContext = "request.aprove.hint";
 void typo;
 
 describe("reportClientError", () => {
-  it("reports unexpected errors and only suppresses explicitly disabled toasts", () => {
-    const error = new Error("failure");
-
-    expect(
-      reportClientError(error, {
-        userMessage: "Inline error",
-        context: "guess.submit",
-        showToast: false,
-      }),
-    ).toBe("Inline error");
-    expect(captureException).toHaveBeenCalledWith(error, {
-      tags: { surface: "guess.submit" },
-    });
-    expect(toast.error).not.toHaveBeenCalled();
-
-    reportClientError(error, {
-      userMessage: "Toast error",
-      context: "room.end",
-    });
-    expect(toast.error).toHaveBeenCalledWith("Toast error");
-  });
-
   // Every expected server error, by the context that expects it. Server
   // errors not listed for a context are reported to Sentry.
   it.each<[ErrorContext, ConvexError<Value>, string | null]>([

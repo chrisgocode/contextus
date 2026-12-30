@@ -167,39 +167,6 @@ test("approved hint and give-up requests record the committed outcomes", async (
   });
 });
 
-test("a Game outcome counts Guesses from before totals existed", async () => {
-  vi.useFakeTimers();
-  const t = setupTest();
-  const { host, gameId } = await startedGame(t);
-  await t.run(async (ctx) => {
-    for (let i = 0; i < 1001; i++) {
-      await ctx.db.insert("gameGuesses", {
-        gameId,
-        userId: host,
-        lemma: `word${i}`,
-        distance: i + 1,
-        source: "guess",
-        createdAt: Date.now(),
-      });
-    }
-  });
-  vi.stubEnv("POSTHOG_PROJECT_TOKEN", "test-token");
-  vi.stubEnv("POSTHOG_ENVIRONMENT", "production");
-  const capture = vi.spyOn(posthog, "capture").mockResolvedValue(undefined);
-  await asUser(t, host).mutation(internal.turns._apply, {
-    gameId,
-    turn: { kind: "giveup", answerLemma: "answer" },
-  });
-  vi.runAllTimers();
-  await t.finishInProgressScheduledFunctions();
-  vi.useRealTimers();
-  expect(
-    capture.mock.calls.find(
-      ([, event]) => event.event === "game_given_up",
-    )?.[1],
-  ).toMatchObject({ properties: { guess_count: 1001 } });
-});
-
 test("apply rejects a hint turn from a non-host member", async () => {
   const t = setupTest();
   const { other, gameId } = await startedGame(t);

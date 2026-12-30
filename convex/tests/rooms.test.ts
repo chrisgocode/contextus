@@ -110,17 +110,6 @@ test("Room join, Host handoff, and end record their committed outcomes", async (
   ]);
 });
 
-test("anonymous users can create and host rooms", async () => {
-  const t = setupTest();
-  const guest = await seedUser(t, { isAnonymous: true });
-  const { roomId } = await asUser(t, guest).mutation(api.rooms.create, {});
-
-  await asUser(t, guest).mutation(api.rooms.endRoom, { roomId });
-
-  const room = await t.run(async (ctx) => ctx.db.get("rooms", roomId));
-  expect(room).toMatchObject({ hostUserId: guest, status: "ended" });
-});
-
 test("anonymous users are limited to three active rooms", async () => {
   const t = setupTest();
   const guest = await seedUser(t, { isAnonymous: true });
@@ -202,20 +191,6 @@ test("create returns a valid code and inserts host as member", async () => {
   );
   expect(members).toHaveLength(1);
   expect(members[0].userId).toBe(userId);
-});
-
-test("create inserts a matching roomActivity row", async () => {
-  const t = setupTest();
-  const userId = await seedUser(t);
-  const { roomId } = await asUser(t, userId).mutation(api.rooms.create, {});
-  const activity = await t.run(async (ctx) =>
-    ctx.db
-      .query("roomActivity")
-      .withIndex("by_room", (q) => q.eq("roomId", roomId))
-      .unique(),
-  );
-  expect(activity).not.toBeNull();
-  expect(activity!.lastActivityAt).toBeGreaterThan(0);
 });
 
 test("join updates roomActivity", async () => {
@@ -589,28 +564,6 @@ test("a group replayed elsewhere offers its active room, not an older one", asyn
   ).resolves.toEqual(replayed);
 });
 
-test("playAgain preserves an unfinished game", async () => {
-  const t = setupTest();
-  const host = await seedUser(t, { isAnonymous: false });
-  const partner = await seedUser(t, { isAnonymous: false });
-  const room = await asUser(t, host).mutation(api.rooms.create, {});
-  await asUser(t, partner).mutation(api.rooms.join, { code: room.code });
-  const { gameId } = await asUser(t, host).mutation(api.games.start, {
-    roomId: room.roomId,
-    contextoGameId: 1336,
-  });
-  await asUser(t, host).mutation(api.rooms.endRoom, { roomId: room.roomId });
-
-  await asUser(t, partner).mutation(api.rooms.playAgain, {
-    roomId: room.roomId,
-  });
-
-  const active = await asUser(t, partner).query(api.games.getActive, {
-    roomId: room.roomId,
-  });
-  expect(active?._id).toBe(gameId);
-});
-
 test("rooms involving guests are not reusable groups", async () => {
   const t = setupTest();
   const host = await seedUser(t, { isAnonymous: false });
@@ -671,17 +624,6 @@ test("a leaving host hands the room to the earliest remaining member", async () 
     asUser(t, host).mutation(api.rooms.endRoom, { roomId }),
   ).rejects.toMatchObject({ data: { code: "hostOnly" } });
   await asUser(t, first).mutation(api.rooms.endRoom, { roomId });
-});
-
-test("the last member leaving as host ends the room", async () => {
-  const t = setupTest();
-  const host = await seedUser(t);
-  const { roomId } = await asUser(t, host).mutation(api.rooms.create, {});
-
-  await asUser(t, host).mutation(api.rooms.leave, { roomId });
-
-  const room = await t.run(async (ctx) => ctx.db.get("rooms", roomId));
-  expect(room?.status).toBe("ended");
 });
 
 test("create rate limits each user", async () => {

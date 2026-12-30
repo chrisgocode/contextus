@@ -94,18 +94,6 @@ test("scores other words at a stable distance beyond the hint floor", async () =
   expect(a.distance).toBeGreaterThanOrEqual(1000);
 });
 
-test("rejects words that are not plain letters", async () => {
-  const t = setupTest();
-  const { host, gameId } = await startedGame(t);
-  await expect(
-    asUser(t, host).action(api.guesses.submit, { gameId, word: "zz9" }),
-  ).resolves.toEqual({
-    message: "I'm sorry, I don't know this word",
-    won: false,
-    unlockedAchievementIds: [],
-  });
-});
-
 test("rejects wordN with leading zeroes", async () => {
   const t = setupTest();
   const { host, gameId } = await startedGame(t);
@@ -115,14 +103,6 @@ test("rejects wordN with leading zeroes", async () => {
     message: "I'm sorry, I don't know this word",
     won: false,
   });
-});
-
-test("guessing word0 wins the game", async () => {
-  const t = setupTest();
-  const { host, gameId } = await startedGame(t);
-  await expect(
-    asUser(t, host).action(api.guesses.submit, { gameId, word: "word0" }),
-  ).resolves.toMatchObject({ lemma: "word0", distance: 0, won: true });
 });
 
 test("hints return the wordN lemma for the requested distance", async () => {

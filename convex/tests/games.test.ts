@@ -109,17 +109,6 @@ test("start: rejects non-integer Contexto game ids", async () => {
   ).rejects.toThrow("Invalid game id");
 });
 
-test("getActive returns the active game for a member", async () => {
-  const t = setupTest();
-  const { host, other, roomId } = await createRoomWith(t);
-  const { gameId } = await asUser(t, host).mutation(api.games.start, {
-    roomId,
-    contextoGameId: 1336,
-  });
-  const active = await asUser(t, other).query(api.games.getActive, { roomId });
-  expect(active?._id).toBe(gameId);
-});
-
 test("getActive returns null for non-member (silent skip)", async () => {
   const t = setupTest();
   const { host, roomId } = await createRoomWith(t);

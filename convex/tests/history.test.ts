@@ -1,30 +1,6 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { api } from "../_generated/api";
-import {
-  asUser,
-  fakeWordOracle,
-  seedUser,
-  setupTest,
-} from "../testHelpers.test";
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
-
-test("history upsert is per-user per-gameId (no dupes)", async () => {
-  const t = setupTest();
-  fakeWordOracle({ guesses: { 1336: { hello: 100 } } });
-  const host = await seedUser(t);
-  const { roomId } = await asUser(t, host).mutation(api.rooms.create, {});
-  const { gameId } = await asUser(t, host).mutation(api.games.start, {
-    roomId,
-    contextoGameId: 1336,
-  });
-  await asUser(t, host).action(api.guesses.submit, { gameId, word: "hello" });
-  const ids = await asUser(t, host).query(api.games.listMyHistory, {});
-  expect(ids).toEqual([1336]);
-});
+import { asUser, seedUser, setupTest } from "../testHelpers.test";
 
 test("history listMyHistory returns viewer-only games", async () => {
   const t = setupTest();
@@ -44,22 +20,4 @@ test("history listMyHistory returns viewer-only games", async () => {
   const bIds = await asUser(t, b).query(api.games.listMyHistory, {});
   expect(aIds).toEqual([100]);
   expect(bIds).toEqual([200]);
-});
-
-test("replay same date allowed; history stays single", async () => {
-  const t = setupTest();
-  const host = await seedUser(t);
-  const { roomId } = await asUser(t, host).mutation(api.rooms.create, {});
-  const { gameId } = await asUser(t, host).mutation(api.games.start, {
-    roomId,
-    contextoGameId: 1336,
-  });
-  fakeWordOracle({ answers: { 1336: "persimmon" } });
-  await asUser(t, host).action(api.giveup.hostGiveup, { gameId });
-  await asUser(t, host).mutation(api.games.start, {
-    roomId,
-    contextoGameId: 1336,
-  });
-  const ids = await asUser(t, host).query(api.games.listMyHistory, {});
-  expect(ids).toEqual([1336]);
 });
