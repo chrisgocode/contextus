@@ -19,6 +19,7 @@ import {
   closeRoom,
   depart,
   findMembership,
+  lastRoomActivityAt,
   openRoom,
   reopenRoom,
   trackJoin,
@@ -241,18 +242,12 @@ export const listMine = query({
     const rooms = fetched.filter(
       (r): r is Doc<"rooms"> => r !== null && r.status === "active",
     );
-    const activities = await Promise.all(
-      rooms.map((r) =>
-        ctx.db
-          .query("roomActivity")
-          .withIndex("by_room", (q) => q.eq("roomId", r._id))
-          .unique(),
-      ),
+    const withActivity = await Promise.all(
+      rooms.map(async (room) => ({
+        room,
+        lastActivityAt: await lastRoomActivityAt(ctx, room._id),
+      })),
     );
-    const withActivity = rooms.map((r, i) => ({
-      room: r,
-      lastActivityAt: activities[i]?.lastActivityAt ?? 0,
-    }));
     withActivity.sort((a, b) => b.lastActivityAt - a.lastActivityAt);
     return withActivity.slice(0, 10).map((w) => w.room);
   },
@@ -292,17 +287,14 @@ export const listRecentGroups = query({
     const rooms = await Promise.all(
       groups.map(async (rows) => {
         const { roomId } = rows[0];
-        const [room, activity] = await Promise.all([
+        const [room, lastActivityAt] = await Promise.all([
           ctx.db.get("rooms", roomId),
-          ctx.db
-            .query("roomActivity")
-            .withIndex("by_room", (q) => q.eq("roomId", roomId))
-            .unique(),
+          lastRoomActivityAt(ctx, roomId),
         ]);
         if (room === null) return null;
         return {
           roomId,
-          lastActivityAt: activity?.lastActivityAt ?? room._creationTime,
+          lastActivityAt: lastActivityAt || room._creationTime,
           members: rows
             .map(({ userId, joinedAt }) => ({
               userId,

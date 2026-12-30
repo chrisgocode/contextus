@@ -12,9 +12,9 @@ type ContextoBody = {
   error?: unknown;
 } | null;
 
-// Fetches and parses a Contexto endpoint. Transport failures, timeouts, 5xx
-// responses and non-JSON bodies throw a user-facing ConvexError. 4xx
-// responses are returned so callers can surface Contexto's `{ error }` body.
+// Fetches and parses a Contexto endpoint. Transport failures, timeouts and
+// non-JSON bodies throw a user-facing ConvexError. Error responses are returned
+// so callers can surface Contexto's `{ error }` body.
 async function request(
   url: string,
 ): Promise<{ ok: boolean; status: number; body: ContextoBody }> {
@@ -30,7 +30,6 @@ async function request(
   } finally {
     clearTimeout(timer);
   }
-  if (res.status >= 500) throw appError("contextoUnavailable");
   return { ok: res.ok, status: res.status, body };
 }
 

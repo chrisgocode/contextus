@@ -14,13 +14,8 @@ const ROOM_CLEANUP_PAGE_SIZE = 50;
 export const _cleanupRoom = internalMutation({
   args: { roomId: v.id("rooms") },
   handler: async (ctx, { roomId }) => {
-    const { hostMoved, roomEnded } = await depart(
-      ctx,
-      roomId,
-      { reason: "idle" },
-      Date.now(),
-    );
-    return { hostMoved, roomEnded };
+    await depart(ctx, roomId, { reason: "idle" }, Date.now());
+    return null;
   },
 });
 
@@ -58,12 +53,10 @@ export const removeExpiredGuests = internalMutation({
       .paginate({ cursor: args.cursor ?? null, numItems: 50 });
     const guests = page.page;
     let remaining = GUEST_CLEANUP_ROW_BUDGET;
-    let removed = 0;
     let interrupted = false;
     for (const guest of guests) {
       const result = await expireGuest(ctx, guest._id, remaining);
       remaining -= result.deleted;
-      if (result.outcome === "anonymized") removed++;
       if (!result.done || remaining === 0) {
         interrupted = true;
         break;
@@ -77,7 +70,7 @@ export const removeExpiredGuests = internalMutation({
         cursor: interrupted ? args.cursor : page.continueCursor,
       });
     }
-    return { removed };
+    return null;
   },
 });
 

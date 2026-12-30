@@ -28,7 +28,6 @@ import {
   type EventProperties,
   track,
 } from "./analytics";
-import { upsertHistory } from "./games";
 import type { AchievementId } from "./lib/achievements";
 import { decideGiveup, decideGuess } from "./lib/gameTransitions";
 import { type AppErrorCode, appError, appErrorData } from "./lib/errors";
@@ -37,6 +36,7 @@ import { appendGuess, latestGuess, totalsThrough } from "./lib/guessLog";
 import type { GuessTotals } from "./lib/guessTotals";
 import { beginHintSearch, decideHint } from "./lib/hint";
 import { isLive } from "./lib/pendingRequests";
+import { getOrCreateHistory } from "./lib/playerHistory";
 import { enforceRateLimit } from "./lib/rateLimits";
 import { noteGuessActivity, touchRoomActivity } from "./lib/roomMembership";
 import {
@@ -63,8 +63,8 @@ export type GuessResult = {
   unlockedAchievementIds: AchievementId[];
 };
 
-// The app-facing GuessResult remains compatible; internal orchestration never
-// infers an outcome from optional message/alreadyGuessed fields.
+// GuessResult is what clients get; the server never infers an outcome from its
+// optional message and alreadyGuessed fields.
 type GuessOutcome =
   | { kind: "unknown_word"; message: string }
   | { kind: "duplicate"; score: ScoredLemma }
@@ -294,7 +294,8 @@ async function applyScoredLemma(
       q.eq("gameId", game._id).eq("lemma", event.lemma),
     )
     .unique();
-  const decision = decideGuess({ game, existingGuess, now: Date.now() }, event);
+  const now = Date.now();
+  const decision = decideGuess({ game, existingGuess, now }, event);
   if (decision.kind === "reject") {
     if (decision.reason === "not_in_progress") {
       throw appError("gameEnded");
@@ -317,19 +318,10 @@ async function applyScoredLemma(
   if (decision.gamePatch !== null) {
     await ctx.db.patch("games", game._id, { ...decision.gamePatch, totals });
   }
-  await noteGuessActivity(
-    ctx,
-    game.roomId,
-    previous?.createdAt ?? null,
-    decision.lastActivityAt,
-  );
+  await noteGuessActivity(ctx, game.roomId, previous?.createdAt ?? null, now);
   // A real Guess's history is recorded with its achievements.
   if (event.source === "hint") {
-    await upsertHistory(
-      ctx,
-      decision.upsertHistoryForUserId,
-      game.contextoGameId,
-    );
+    await getOrCreateHistory(ctx, event.userId, game.contextoGameId, now);
   }
   const unlockedAchievementIds = await recordAcceptedGuessForAchievements(ctx, {
     gameId: game._id,
@@ -339,7 +331,7 @@ async function applyScoredLemma(
     source: event.source,
     won: decision.won,
     teamGuessCount: totals.real,
-    now: decision.lastActivityAt,
+    now,
   });
   if (decision.won) {
     await recordGuestGameCompletion(ctx, game._id);
@@ -355,14 +347,7 @@ async function applyScoredLemma(
     },
   });
   if (decision.won) {
-    await trackGameOutcome(
-      ctx,
-      game,
-      event.userId,
-      "game_won",
-      totals,
-      decision.lastActivityAt,
-    );
+    await trackGameOutcome(ctx, game, event.userId, "game_won", totals, now);
   }
   return { status: "recorded", won: decision.won, unlockedAchievementIds };
 }
@@ -373,7 +358,8 @@ async function applyGiveup(
   answerLemma: string,
   userId: Id<"users">,
 ): Promise<ApplyResult> {
-  const decision = decideGiveup({ game, now: Date.now() }, { answerLemma });
+  const now = Date.now();
+  const decision = decideGiveup({ game, now }, { answerLemma });
   if (decision.kind === "reject") {
     throw appError("gameEnded");
   }
@@ -382,16 +368,9 @@ async function applyGiveup(
     ...decision.gamePatch,
     ...(totals === null ? {} : { totals }),
   });
-  await touchRoomActivity(ctx, game.roomId, decision.lastActivityAt);
+  await touchRoomActivity(ctx, game.roomId, now);
   await recordGuestGameCompletion(ctx, game._id);
-  await trackGameOutcome(
-    ctx,
-    game,
-    userId,
-    "game_given_up",
-    totals,
-    decision.lastActivityAt,
-  );
+  await trackGameOutcome(ctx, game, userId, "game_given_up", totals, now);
   return { status: "recorded", won: false, unlockedAchievementIds: [] };
 }
 
@@ -621,26 +600,23 @@ async function performGuess(
       await ctx.runMutation(internal.turns._admitGuess, { gameId });
     },
   });
-  if (scored.kind === "failure") throw scored.error;
-  if (scored.kind === "unknown") {
-    return { kind: "unknown_word", message: scored.message };
-  }
-  const { lemma, distance } = scored.score;
+  if (!scored.ok) return { kind: "unknown_word", message: scored.error };
+  const { lemma, distance } = scored;
+  const score = { lemma, distance };
   const result: ApplyResult = await ctx.runMutation(internal.turns._apply, {
     gameId,
     turn: {
       kind: "guess",
-      lemma,
-      distance,
-      uncachedInput: scored.cache === "miss" ? input : undefined,
+      ...score,
+      uncachedInput: scored.uncached ? input : undefined,
     },
   });
   if (result.status === "duplicate") {
-    return { kind: "duplicate", score: scored.score };
+    return { kind: "duplicate", score };
   }
   return {
     kind: result.won ? "won" : "recorded",
-    score: scored.score,
+    score,
     unlockedAchievementIds: result.unlockedAchievementIds,
   };
 }
