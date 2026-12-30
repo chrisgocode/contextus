@@ -70,7 +70,11 @@ const params = Promise.resolve({ code: "abcdef" });
 const room = {
   isViewerHost: true,
   members: [
-    { player: { image: null, name: "Alex" }, isHost: true, userId: "user" },
+    {
+      player: { image: null, isGuest: false, name: "Alex" },
+      isHost: true,
+      userId: "user",
+    },
     { player: { image: null, name: "Blair" }, isHost: false, userId: "friend" },
     { player: { image: null, name: "Casey" }, isHost: false, userId: "away" },
   ],
@@ -341,6 +345,33 @@ describe("RoomPage", () => {
     ).toBeInTheDocument();
     expect(row("Blair").queryByRole("button")).toBeNull();
     expect(row("Casey").queryByRole("button")).toBeNull();
+  });
+
+  it("asks how members are related to the viewer only once a Guest has an account", async () => {
+    const [viewer, ...others] = room.members;
+    const guest = { ...viewer, player: { ...viewer.player, isGuest: true } };
+    entry = memberOf({
+      ...view,
+      data: { ...room, members: [guest, ...others] },
+    } as unknown as RoomView);
+    const asked = () =>
+      new Set(
+        mocks.useQuery.mock.calls
+          .filter(
+            ([reference]) =>
+              getFunctionName(reference) === "friends:relationship",
+          )
+          .map(([, args]) => args.userId),
+      );
+    const { rerender } = await renderRoom();
+
+    expect(screen.getByText("Blair")).toBeVisible();
+    expect(asked()).toEqual(new Set());
+
+    // The same tab, now signed in to an account.
+    entry = memberOf();
+    rerender(page());
+    expect(asked()).toEqual(new Set(["friend", "away"]));
   });
 
   it("lets a signed-out visitor join as a guest or sign in", async () => {
