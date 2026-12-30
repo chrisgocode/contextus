@@ -10,7 +10,10 @@ const analytics = vi.hoisted(() => ({
     name === "$user_state" ? analytics.userState : undefined,
   auth: { isAuthenticated: true, isLoading: false },
   ready: Promise.resolve(),
+  register: vi.fn(),
   user: { _id: "guest-1", isAnonymous: true },
+  // Set to run against a real PostHog client instead of the fields above.
+  client: null as null | (typeof import("posthog-js"))["default"],
 }));
 
 vi.mock("@/lib/use-session-auth", () => ({
@@ -19,11 +22,16 @@ vi.mock("@/lib/use-session-auth", () => ({
 vi.mock("convex/react", () => ({
   useQuery: () => analytics.user,
 }));
-vi.mock("@/lib/posthog-client", () => ({
-  get posthogReady() {
-    return analytics.ready.then(() => analytics);
-  },
-}));
+vi.mock("@/lib/posthog-client", async (importOriginal) => {
+  const { resetPosthog } =
+    await importOriginal<typeof import("@/lib/posthog-client")>();
+  return {
+    resetPosthog,
+    get posthogReady() {
+      return analytics.ready.then(() => analytics.client ?? analytics);
+    },
+  };
+});
 
 it("identifies Guests and accounts by Convex ID, then resets on sign-out", async () => {
   analytics.identify.mockClear();
@@ -61,6 +69,30 @@ it("resets an identity persisted from an earlier page load when signed out", asy
   await waitFor(() => expect(analytics.reset).toHaveBeenCalledOnce());
 });
 
+it("keeps the deployment environment on events after a reset", async () => {
+  vi.stubEnv("NEXT_PUBLIC_POSTHOG_ENVIRONMENT", "preview");
+  const { default: posthog } = await import("posthog-js");
+  posthog.init("test-token", {
+    persistence: "memory",
+    capture_pageview: false,
+    autocapture: false,
+    advanced_disable_flags: true,
+    disable_external_dependency_loading: true,
+    before_send: () => null,
+  });
+  posthog.register({ deployment_environment: "preview" });
+  posthog.identify("guest-1");
+  analytics.client = posthog;
+  analytics.auth.isAuthenticated = false;
+
+  render(<PostHogIdentity />);
+  await waitFor(() =>
+    expect(posthog.get_property("$user_state")).toBe("anonymous"),
+  );
+
+  expect(posthog.get_property("deployment_environment")).toBe("preview");
+});
+
 it("keeps an anonymous visitor's distinct ID when signed out", async () => {
   analytics.reset.mockClear();
   analytics.auth.isAuthenticated = false;
@@ -78,6 +110,7 @@ beforeEach(() => {
   analytics.user = { _id: "guest-1", isAnonymous: true };
   analytics.userState = "anonymous";
   analytics.ready = Promise.resolve();
+  analytics.client = null;
 });
 
 it("does not reset a newly signed-in identity when readiness was delayed", async () => {
