@@ -21,11 +21,24 @@ const mocks = vi.hoisted(() => ({
   createRoom: vi.fn(),
   playAgain: vi.fn(),
   sendFriendRequest: vi.fn(),
+  prefetch: vi.fn(),
+  prewarmQuery: vi.fn(),
   push: vi.fn(),
   useConvexAuth: vi.fn(),
   useMutation: vi.fn(),
   useQuery: vi.fn(),
 }));
+
+// Next's router is the same object for the life of the page.
+const router = { prefetch: mocks.prefetch, push: mocks.push };
+
+// The codes of the Rooms whose data Home has started loading.
+function preloadedRooms() {
+  return mocks.prewarmQuery.mock.calls.map(([{ query, args }]) => {
+    expect(getFunctionName(query)).toBe("rooms:getByCode");
+    return args.code;
+  });
+}
 
 // Skip downloading react-day-picker; these tests don't render the calendar.
 vi.mock("@/app/(app)/r/[code]/_components/calendar-loader", () => ({
@@ -33,6 +46,7 @@ vi.mock("@/app/(app)/r/[code]/_components/calendar-loader", () => ({
 }));
 vi.mock("convex/react", () => ({
   useMutation: mocks.useMutation,
+  useConvex: () => ({ prewarmQuery: mocks.prewarmQuery }),
   useQuery: mocks.useQuery,
 }));
 vi.mock("@/lib/use-session-auth", () => ({
@@ -43,7 +57,7 @@ vi.mock("@/app/(app)/r/[code]/_components/room-entry", () => ({
   useCreateRoom: () => mocks.createRoom,
 }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mocks.push }),
+  useRouter: () => router,
 }));
 vi.mock("@/lib/sentry-client", () => ({ captureException: vi.fn() }));
 
@@ -88,6 +102,7 @@ describe("Home", () => {
     page.unmount();
     await act(async () => finish({ kind: "created", code: "ABCDEF" }));
     expect(mocks.push).not.toHaveBeenCalled();
+    expect(preloadedRooms()).toEqual([]);
     expect(isCreatedRoom("ABCDEF")).toBe(false);
   });
 
@@ -99,6 +114,8 @@ describe("Home", () => {
     await user.click(screen.getByRole("button", { name: "Create room" }));
 
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/r/ABCDEF"));
+    // The Room loads during the navigation, not after it.
+    expect(preloadedRooms()).toEqual(["ABCDEF"]);
     expect(isCreatedRoom("ABCDEF")).toBe(true);
     clearCreatedRoom("ABCDEF");
   });
@@ -115,6 +132,59 @@ describe("Home", () => {
     await user.click(screen.getByRole("button", { name: "Join" }));
 
     expect(mocks.push).toHaveBeenCalledWith("/r/AB12");
+  });
+
+  it("starts loading a Room as soon as its whole code is typed", async () => {
+    const user = userEvent.setup();
+    render(<Home />);
+    mocks.prefetch.mockClear();
+    const input = screen.getByPlaceholderText("ABCDEF");
+
+    await user.type(input, "ab 12");
+    await user.clear(input);
+    await user.type(input, "abcd2");
+    expect(mocks.prefetch).not.toHaveBeenCalled();
+    expect(preloadedRooms()).toEqual([]);
+
+    await user.type(input, "3");
+    expect(mocks.prefetch).toHaveBeenCalledExactlyOnceWith("/r/ABCD23", {
+      kind: "full",
+    });
+    expect(preloadedRooms()).toEqual(["ABCD23"]);
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it("downloads the Room page once auth has settled", () => {
+    mocks.useConvexAuth.mockReturnValue({
+      isAuthenticated: false,
+      isLoading: true,
+    });
+    const page = render(<Home />);
+    expect(mocks.prefetch).not.toHaveBeenCalled();
+
+    mocks.useConvexAuth.mockReturnValue({
+      isAuthenticated: true,
+      isLoading: false,
+    });
+    page.rerender(<Home />);
+    page.rerender(<Home />);
+    expect(mocks.prefetch).toHaveBeenCalledOnce();
+    // Only the page: no Room is loaded, or could have this code.
+    expect(mocks.prefetch.mock.calls[0][0]).toBe("/r/0");
+    expect(preloadedRooms()).toEqual([]);
+  });
+
+  it("doesn't download the Room page early for someone saving data", () => {
+    vi.stubGlobal(
+      "navigator",
+      Object.create(navigator, { connection: { value: { saveData: true } } }),
+    );
+    try {
+      render(<Home />);
+      expect(mocks.prefetch).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("offers account creation when a guest reaches the room limit", async () => {
@@ -228,6 +298,7 @@ describe("Home", () => {
     await user.click(screen.getByRole("button", { name: "Play Contextus" }));
     expect(mocks.playAgain).toHaveBeenCalledWith({ roomId: "old-room" });
     expect(mocks.push).toHaveBeenCalledWith("/r/NEWONE");
+    expect(preloadedRooms()).toEqual(["NEWONE"]);
   });
 
   it("adds a suggested Friend in one tap", async () => {
