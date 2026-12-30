@@ -18,7 +18,9 @@ test("an open page treats an expired Guest as signed out and can start a new one
 }) => {
   await createRoom(page);
   await page.goto("/");
-  await expect(page.getByText("Your active rooms")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Your active rooms" }),
+  ).toBeVisible();
   const token = await accessToken(context);
   if (!token) throw new Error("Missing guest access token");
 
