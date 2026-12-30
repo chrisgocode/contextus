@@ -204,11 +204,13 @@ export function useCreateRoom() {
 
 type RoomData = NonNullable<FunctionReturnType<typeof api.rooms.getByCode>>;
 
+type Games = FunctionReturnType<typeof api.games.listFinished>;
+
 /** A Room as its member sees it. */
 export type RoomView = {
   data: RoomData;
-  activeGame: FunctionReturnType<typeof api.games.getActive> | undefined;
-  lastFinished: FunctionReturnType<typeof api.games.listFinished> | undefined;
+  activeGame: Games[number] | null | undefined;
+  lastFinished: Games | undefined;
 };
 
 /** What the Room page shows. */
@@ -313,20 +315,20 @@ export function useRoomEntry(code: string): RoomEntry {
   const consumedSources = useRef(new WeakSet<object>());
   const created = destination.code === code && destination.created;
   const roomId = data != null && isMember ? data.room._id : null;
-  const activeGameResult = useQuery(
-    api.games.getActive,
+  // The Room's newest Game, whatever its status. A Game starts only once the one
+  // before it has ended, so this is the active Game if there is one. Asking for
+  // both in one query shows how a Game ended in the same update that ends it.
+  const latest = useQuery(
+    api.games.listFinished,
     roomId !== null ? { roomId } : "skip",
   );
   // A room this client just created has no game yet, so skip straight to the
   // setup calendar rather than flashing the guess list skeleton.
-  if (created && activeGameResult !== undefined)
+  if (created && latest !== undefined)
     setDestination({ ...destination, created: false });
-  const activeGame =
-    activeGameResult === undefined && created ? null : activeGameResult;
-  const lastFinished = useQuery(
-    api.games.listFinished,
-    roomId !== null && activeGame === null ? { roomId } : "skip",
-  );
+  const active = latest?.find((game) => game.status === "in_progress") ?? null;
+  const activeGame = latest === undefined && !created ? undefined : active;
+  const lastFinished = activeGame === null ? latest : undefined;
 
   const currentAttempt = useRef<typeof attempt | null>(attempt);
   const pendingAttempt = useRef<typeof attempt | null>(null);
