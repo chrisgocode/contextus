@@ -3,11 +3,7 @@ import { sentryDsn, sentryEnabled, sentryEnvironment } from "./sentry";
 
 type Sentry = typeof SentrySdk;
 
-type Initialization =
-  | { status: "idle" }
-  | { status: "loading" | "ready"; promise: Promise<Sentry> };
-
-let initialization: Initialization = { status: "idle" };
+let initialization: Promise<Sentry> | null = null;
 
 /**
  * Imports and initializes the Sentry browser SDK once, on first use.
@@ -17,20 +13,12 @@ let initialization: Initialization = { status: "idle" };
  * captureException calls it if an error comes first.
  */
 export function loadSentry(): Promise<Sentry> {
-  if (initialization.status !== "idle") return initialization.promise;
-  const promise = importAndInit().then(
-    (Sentry) => {
-      initialization = { status: "ready", promise };
-      return Sentry;
-    },
-    (error: unknown) => {
-      // Let the next call retry, e.g. once the network is back.
-      initialization = { status: "idle" };
-      throw error;
-    },
-  );
-  initialization = { status: "loading", promise };
-  return promise;
+  initialization ??= importAndInit().catch((error: unknown) => {
+    // Let the next call retry, e.g. once the network is back.
+    initialization = null;
+    throw error;
+  });
+  return initialization;
 }
 
 function importAndInit(): Promise<Sentry> {
@@ -40,22 +28,10 @@ function importAndInit(): Promise<Sentry> {
       // Send events through our own origin so ad blockers don't drop them
       // (see app/monitoring/route.ts).
       tunnel: "/monitoring",
-      enabled: sentryEnabled,
       environment: sentryEnvironment,
 
-      // Replay is added after init (see below) so rrweb stays out of the
-      // bundle.
-      integrations: [],
-
-      // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
       tracesSampleRate: 0.1,
-
-      // Define how likely Replay events are sampled.
-      // This sets the sample rate to be 10%. You may want this to be 100% while
-      // in development and sample at a lower rate in production
       replaysSessionSampleRate: 0.1,
-
-      // Define how likely Replay events are sampled when an error occurs.
       replaysOnErrorSampleRate: 1.0,
 
       // Send user PII (IP address, request headers, and so on) like
