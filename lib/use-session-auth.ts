@@ -1,7 +1,17 @@
 "use client";
 
+import { useAuthToken } from "@convex-dev/auth/react";
 import { useConvexAuth, useQuery } from "convex/react";
+import { createContext, use } from "react";
 import { api } from "@/convex/_generated/api";
+import { sessionOf } from "./session-of";
+
+/**
+ * The deleted session that the auth cookie still holds too, if any. Until the
+ * cookie has been checked, a deleted session may be one that a newer sign-in
+ * replaced. `ConvexClientProvider` does the checking.
+ */
+export const EndedSessionContext = createContext<string | null>(null);
 
 /**
  * Whether the viewer is signed in. Use this instead of `useConvexAuth`.
@@ -19,13 +29,21 @@ export function useSessionAuth(): {
   isAuthenticated: boolean;
 } {
   const { isLoading, isAuthenticated } = useConvexAuth();
+  const token = useAuthToken();
+  // Asked as soon as there is a token, not once Convex accepts it, which would
+  // cost another round trip. Convex sends the token ahead of its queries, so
+  // the answer is never a signed-out client's.
   const staleSession = useQuery(
     api.users.staleSession,
-    isAuthenticated ? {} : "skip",
+    token === null ? "skip" : {},
   );
+  const endedSession = use(EndedSessionContext);
   if (!isAuthenticated) return { isLoading, isAuthenticated };
-  return {
-    isLoading: isLoading || staleSession === undefined,
-    isAuthenticated: staleSession === null,
-  };
+  if (staleSession === null) return { isLoading, isAuthenticated: true };
+  // The answer can still be about the session before this token's.
+  const hasEnded =
+    staleSession !== undefined &&
+    staleSession === sessionOf(token) &&
+    staleSession === endedSession;
+  return { isLoading: isLoading || !hasEnded, isAuthenticated: false };
 }

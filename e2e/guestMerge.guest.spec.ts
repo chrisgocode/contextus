@@ -242,7 +242,7 @@ for (const provider of ["password", "Google"]) {
       await tab.goto("/signin");
       await tab.getByRole("button", { name: "Continue with Google" }).click();
       await tab.waitForURL("/");
-      await expect(tab.getByRole("button", { name: "Profile" })).toBeVisible();
+      await expectSignedIn(context, [tab], email);
     }
     release();
     await page.unrouteAll({ behavior: "wait" });
@@ -251,5 +251,61 @@ for (const provider of ["password", "Google"]) {
     expect((await account?.query(api.users.getUser, {}))?.email).toBe(email);
     await page.reload();
     await expectSignedIn(context, [page], email);
+  });
+}
+
+// Going back can replay a page from before the sign-in, with the Guest's token.
+for (const screen of ["Home", "a Room"]) {
+  test(`going back to ${screen} after signing in never looks signed out`, async ({
+    context,
+    page,
+    registerContext,
+  }) => {
+    const roomUrl = await playAsGuest(page);
+    const signedOut: string[] = [];
+    await page.exposeFunction("sawSignedOut", (text: string) =>
+      signedOut.push(text),
+    );
+    await page.addInitScript(() => {
+      const { sawSignedOut } = window as unknown as {
+        sawSignedOut: (text: string) => void;
+      };
+      const look = () => {
+        for (const control of document.querySelectorAll("a, button")) {
+          const text = control.textContent ?? "";
+          if (/^(Sign in|Join as guest)$/.test(text)) sawSignedOut(text);
+        }
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    const guest = await clientFor(context);
+    await page.goto(screen === "Home" ? "/" : roomUrl);
+    await expect(
+      screen === "Home"
+        ? page.getByText("Your active rooms")
+        : page.getByText("house", { exact: true }).first(),
+    ).toBeVisible();
+    // A static page outside the app's layout, without a page load.
+    await page.evaluate(() =>
+      (
+        window as unknown as { next: { router: { push(url: string): void } } }
+      ).next.router.push("/how-to-play"),
+    );
+    await expect(page).toHaveURL("/how-to-play");
+
+    const { email } = await registerContext(context);
+    await expect.poll(() => guest?.query(api.users.getUser, {})).toBeNull();
+    signedOut.length = 0;
+    await page.goBack();
+
+    if (screen === "Home") await expectSignedIn(context, [page], email);
+    else
+      await expect(
+        page.getByText("house", { exact: true }).first(),
+      ).toBeVisible();
+    expect(signedOut).toEqual([]);
+    await page.goto(roomUrl);
+    await endRoom(page);
   });
 }
