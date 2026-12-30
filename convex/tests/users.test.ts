@@ -507,7 +507,7 @@ test("backfillMissingUsernames clamps the batch size and reports more work", asy
   });
 });
 
-test("getActivityGraph aggregates user history by UTC day", async () => {
+test("getActivityGraph uses UTC days for a player with no time zone", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-06-25T12:00:00.000Z"));
 
@@ -552,6 +552,80 @@ test("getActivityGraph aggregates user history by UTC day", async () => {
     count: 2,
     level: 2,
   });
+});
+
+// Each game is played on the evening or morning of a day that UTC disagrees
+// about.
+test.each([
+  {
+    timeZone: "America/New_York",
+    now: "2026-01-01T02:00:00Z", // 31 December, 21:00
+    played: "2026-01-01T01:30:00Z",
+    today: "2025-12-31",
+  },
+  {
+    timeZone: "Asia/Tokyo",
+    now: "2026-06-24T21:00:00Z", // 25 June, 06:00
+    played: "2026-06-24T20:30:00Z",
+    today: "2026-06-25",
+  },
+])(
+  "getActivityGraph ends on the player's own today in $timeZone",
+  async ({ timeZone, now, played, today }) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(now));
+    const t = setupTest();
+    const user = await seedUser(t);
+    const firstDay = Date.parse(played) - 364 * 24 * 60 * 60 * 1000;
+    await t.run(async (ctx) => {
+      await ctx.db.patch("users", user, { timeZone });
+      const games = [
+        Date.parse(played),
+        firstDay,
+        firstDay - 24 * 60 * 60 * 1000, // The day before the graph starts.
+      ];
+      for (const [contextoGameId, firstPlayedAt] of games.entries()) {
+        await ctx.db.insert("userGameHistory", {
+          userId: user,
+          contextoGameId,
+          firstPlayedAt,
+        });
+      }
+    });
+
+    const graph = await asUser(t, user).query(api.users.getActivityGraph, {});
+
+    expect(graph?.days).toHaveLength(365);
+    expect(graph?.days.at(-1)).toMatchObject({ date: today, count: 1 });
+    expect(graph?.days[0].count).toBe(1);
+    expect(graph?.totalCount).toBe(2);
+  },
+);
+
+test("getActivityGraph drops the oldest days, not today, past its limit", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-06-25T12:00:00.000Z"));
+  const t = setupTest();
+  const user = await seedUser(t);
+  await t.run(async (ctx) => {
+    for (let contextoGameId = 0; contextoGameId < 1000; contextoGameId++) {
+      await ctx.db.insert("userGameHistory", {
+        userId: user,
+        contextoGameId,
+        firstPlayedAt: Date.UTC(2026, 5, 1),
+      });
+    }
+    await ctx.db.insert("userGameHistory", {
+      userId: user,
+      contextoGameId: 1000,
+      firstPlayedAt: Date.UTC(2026, 5, 25),
+    });
+  });
+
+  const graph = await asUser(t, user).query(api.users.getActivityGraph, {});
+
+  expect(graph?.days.at(-1)).toMatchObject({ date: "2026-06-25", count: 1 });
+  expect(graph?.totalCount).toBe(1000);
 });
 
 test.each([
