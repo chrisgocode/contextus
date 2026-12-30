@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { SITE_URL } from "@/lib/site";
 import { ServerAccountProvider } from "./_components/AccountControl";
+import { ServerRoomsProvider } from "./_components/ActiveRooms";
 import { loadServerAccount } from "./_components/load-server-account";
+import { loadServerRooms } from "./_components/load-server-rooms";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/" },
@@ -47,7 +49,9 @@ export default async function HomeLayout({
       />
       {/* Not awaited, so a slow answer doesn't hold back the page. */}
       <ServerAccountProvider account={isPageLoad ? loadServerAccount() : null}>
-        {children}
+        <ServerRoomsProvider rooms={isPageLoad ? loadServerRooms() : null}>
+          {children}
+        </ServerRoomsProvider>
       </ServerAccountProvider>
     </main>
   );

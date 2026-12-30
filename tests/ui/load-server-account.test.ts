@@ -5,6 +5,7 @@ import {
   loadServerAccount,
   SERVER_ACCOUNT_LIMIT_MS,
 } from "@/app/(app)/(home)/_components/load-server-account";
+import { loadServerRooms } from "@/app/(app)/(home)/_components/load-server-rooms";
 import { ServerAccountProvider } from "@/app/(app)/(home)/_components/AccountControl";
 
 const mocks = vi.hoisted(() => ({
@@ -61,6 +62,34 @@ it("leaves it to the browser when the query fails or is slow", async () => {
   vi.useFakeTimers();
   mocks.fetchQuery.mockReturnValue(new Promise(() => {}));
   const slow = loadServerAccount();
+  await vi.advanceTimersByTimeAsync(SERVER_ACCOUNT_LIMIT_MS);
+  expect(await slow).toBeNull();
+});
+
+it("sends only the codes of the viewer's active rooms", async () => {
+  mocks.fetchQuery.mockResolvedValue([
+    { _id: "room", code: "ABCDEF", hostUserId: "host", status: "active" },
+  ]);
+  expect(await loadServerRooms()).toEqual([{ _id: "room", code: "ABCDEF" }]);
+  const [query, args, options] = mocks.fetchQuery.mock.calls[0];
+  expect(getFunctionName(query)).toBe("rooms:listMine");
+  expect([args, options]).toEqual([{}, { token: "token" }]);
+});
+
+it("doesn't ask for rooms without an auth token, and survives a bad answer", async () => {
+  mocks.token.mockResolvedValue(undefined);
+  expect(await loadServerRooms()).toBeNull();
+  expect(mocks.fetchQuery).not.toHaveBeenCalled();
+
+  mocks.token.mockResolvedValue("token");
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  mocks.fetchQuery.mockRejectedValue(new Error("down"));
+  expect(await loadServerRooms()).toBeNull();
+  expect(logged).toHaveBeenCalledTimes(1);
+
+  vi.useFakeTimers();
+  mocks.fetchQuery.mockReturnValue(new Promise(() => {}));
+  const slow = loadServerRooms();
   await vi.advanceTimersByTimeAsync(SERVER_ACCOUNT_LIMIT_MS);
   expect(await slow).toBeNull();
 });
