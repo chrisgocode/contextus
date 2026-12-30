@@ -8,6 +8,19 @@ const authMiddleware = convexAuthNextjsMiddleware(undefined, {
   cookieConfig: { maxAge: 60 * 60 * 24 * 30 },
 });
 
+// Convex Auth clears the OAuth verifier on every token refresh. A late refresh
+// must not erase the verifier from an in-progress Google sign-in.
+function keepOAuthVerifier(response: Response) {
+  const cookies = response.headers
+    .getSetCookie()
+    .filter(
+      (cookie) => !/^(?:__Host-)?__convexAuthOAuthVerifier=/.test(cookie),
+    );
+  response.headers.delete("set-cookie");
+  response.headers.delete("x-middleware-set-cookie");
+  for (const cookie of cookies) response.headers.append("set-cookie", cookie);
+}
+
 export default async function proxy(
   request: NextRequest,
   event: NextFetchEvent,
@@ -25,23 +38,21 @@ export default async function proxy(
       body.args?.refreshToken !== undefined
     ) {
       const response = await authMiddleware(request, event);
-      // Convex Auth clears the OAuth verifier on every token refresh. A late
-      // refresh must not erase the verifier from an in-progress Google sign-in.
-      if (response) {
-        const cookies = response.headers
-          .getSetCookie()
-          .filter(
-            (cookie) => !/^(?:__Host-)?__convexAuthOAuthVerifier=/.test(cookie),
-          );
-        response.headers.delete("set-cookie");
-        response.headers.delete("x-middleware-set-cookie");
-        for (const cookie of cookies)
-          response.headers.append("set-cookie", cookie);
-      }
+      if (response) keepOAuthVerifier(response);
       return response;
     }
   }
-  return authMiddleware(request, event);
+  const response = await authMiddleware(request, event);
+  // Loading a page also refreshes a token that is about to expire. A redirect
+  // is a finished code exchange, which has used up the verifier.
+  if (
+    response &&
+    request.nextUrl.pathname !== "/api/auth" &&
+    !response.headers.has("location")
+  ) {
+    keepOAuthVerifier(response);
+  }
+  return response;
 }
 
 // A page whose session is gone asks to sign it out. Convex Auth's sign-out
