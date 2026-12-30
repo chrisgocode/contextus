@@ -34,6 +34,10 @@ class FakeWebSocket extends EventTarget {
     this.sent.push(JSON.parse(data));
   }
 
+  sentTypes() {
+    return this.sent.map(({ type }) => type);
+  }
+
   close() {
     this.readyState = FakeWebSocket.CLOSING;
   }
@@ -80,9 +84,11 @@ function connect(LiveWebSocket = liveWebSocket()!) {
   return { ws, onclose, server };
 }
 
-function connectAndHear(LiveWebSocket?: typeof WebSocket) {
+// A connection whose server has shown that it pings in time.
+async function connectAndPing(LiveWebSocket?: typeof WebSocket) {
   const connection = connect(LiveWebSocket);
   connection.server.opens();
+  await seconds(15);
   connection.server.hears();
   return connection;
 }
@@ -94,7 +100,7 @@ describe("liveWebSocket", () => {
   });
 
   it("keeps a quiet connection that gets its pings, even late ones", async () => {
-    const { onclose, server } = connectAndHear();
+    const { onclose, server } = await connectAndPing();
     for (let i = 0; i < 20; i++) {
       await seconds(i % 2 ? 15 : 24);
       wake();
@@ -105,7 +111,7 @@ describe("liveWebSocket", () => {
   });
 
   it("reports a silent connection closed once, whatever the browser says later", async () => {
-    const { onclose, server } = connectAndHear();
+    const { onclose, server } = await connectAndPing();
     await seconds(24);
     expect(onclose).not.toHaveBeenCalled();
     await seconds(2);
@@ -119,25 +125,71 @@ describe("liveWebSocket", () => {
     expect(onclose).toHaveBeenCalledOnce();
   });
 
-  it("gives up on a connection that never opens", async () => {
-    const { onclose } = connect();
-    await seconds(26);
+  it.each([
+    ["nothing was heard", () => {}],
+    [
+      "a Ping came too late",
+      async (server: FakeWebSocket) => {
+        await seconds(40);
+        server.hears();
+      },
+    ],
+    [
+      "something other than a Ping came in time",
+      async (server: FakeWebSocket) => {
+        await seconds(15);
+        server.hears({ type: "Transition" });
+      },
+    ],
+  ])("keeps to Convex's own limit while %s", async (_, before) => {
+    const { onclose, server } = connect();
+    server.opens();
+    await before(server);
+    sleep(50);
+    wake();
+    await seconds(9);
+    expect(onclose).not.toHaveBeenCalled();
+    await seconds(2);
     expect(onclose).toHaveBeenCalledOnce();
+  });
+
+  it("does without the short limit for a while once it has run out", async () => {
+    const LiveWebSocket = liveWebSocket();
+    const first = await connectAndPing(LiveWebSocket);
+    await seconds(26);
+    expect(first.onclose).toHaveBeenCalledOnce();
+
+    const second = await connectAndPing(LiveWebSocket);
+    await seconds(55);
+    expect(second.onclose).not.toHaveBeenCalled();
+    for (let i = 0; i < 120; i++) {
+      second.server.hears();
+      await seconds(15);
+    }
+    second.server.hears();
+    await seconds(26);
+    expect(second.onclose).toHaveBeenCalledOnce();
   });
 
   it.each([
     ["the tab becomes visible", wake],
     ["the page is shown", () => window.dispatchEvent(new Event("pageshow"))],
-  ])("replaces a connection that slept too long when %s", async (_, wakes) => {
-    const { onclose } = connectAndHear();
-    sleep(40);
-    wakes();
-    await vi.advanceTimersByTimeAsync(200);
-    expect(onclose).toHaveBeenCalledOnce();
-  });
+  ])(
+    "replaces a connection that slept too long every time %s",
+    async (_, wakes) => {
+      const LiveWebSocket = liveWebSocket();
+      for (let i = 0; i < 3; i++) {
+        const { onclose } = await connectAndPing(LiveWebSocket);
+        sleep(40);
+        wakes();
+        await vi.advanceTimersByTimeAsync(200);
+        expect(onclose).toHaveBeenCalledOnce();
+      }
+    },
+  );
 
   it("keeps a connection whose messages are delivered just after waking", async () => {
-    const { onclose, server } = connectAndHear();
+    const { onclose, server } = await connectAndPing();
     sleep(40);
     wake();
     await vi.advanceTimersByTimeAsync(100);
@@ -147,15 +199,17 @@ describe("liveWebSocket", () => {
   });
 
   it("notices a sleep that no event announced", async () => {
-    const { onclose } = connectAndHear();
+    const { onclose } = await connectAndPing();
     sleep(40);
     await seconds(5.2);
     expect(onclose).toHaveBeenCalledOnce();
   });
 
   it("replaces a connection when the network returns, unless it still works", () => {
-    const dead = connectAndHear();
-    const working = connectAndHear();
+    const dead = connect();
+    dead.server.opens();
+    const working = connect();
+    working.server.opens();
     const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     working.server.hears();
     onLine.mockReturnValue(true);
@@ -164,25 +218,21 @@ describe("liveWebSocket", () => {
     expect(working.onclose).not.toHaveBeenCalled();
   });
 
-  it("gives large results time, first and after a replacement", async () => {
-    const LiveWebSocket = liveWebSocket();
-    const first = connect(LiveWebSocket);
-    first.server.opens();
-    await seconds(50);
-    expect(first.onclose).not.toHaveBeenCalled();
-    first.server.hears();
-    await seconds(26);
-    expect(first.onclose).toHaveBeenCalledOnce();
-
-    const second = connectAndHear(LiveWebSocket);
-    await seconds(50);
-    expect(second.onclose).not.toHaveBeenCalled();
-    // Settled by now, so silence means a dead connection again.
-    second.server.hears();
-    await seconds(20);
-    second.server.hears();
-    await seconds(26);
-    expect(second.onclose).toHaveBeenCalledOnce();
+  it("lets a request under way be answered when the network returns", async () => {
+    const answered = connect();
+    const lost = connect();
+    for (const { ws, server } of [answered, lost]) {
+      server.opens();
+      ws.send("{}");
+    }
+    await seconds(1);
+    window.dispatchEvent(new Event("online"));
+    await seconds(4);
+    expect(lost.onclose).not.toHaveBeenCalled();
+    answered.server.hears({ type: "ActionResponse" });
+    await seconds(2);
+    expect(lost.onclose).toHaveBeenCalledOnce();
+    expect(answered.onclose).not.toHaveBeenCalled();
   });
 
   it("leaves no listeners or timers behind once closed", async () => {
@@ -195,11 +245,11 @@ describe("liveWebSocket", () => {
         },
       );
     }
-    const byClient = connectAndHear();
+    const byClient = connect();
     byClient.ws.close();
-    const byServer = connectAndHear();
+    const byServer = connect();
     byServer.server.closeArrives();
-    const silent = connectAndHear();
+    const silent = await connectAndPing();
     await seconds(26);
     expect(silent.onclose).toHaveBeenCalledOnce();
 
@@ -211,43 +261,90 @@ describe("liveWebSocket", () => {
 
 // The parts of Convex's client the above relies on.
 describe("the Convex client on a live WebSocket", () => {
-  function startClient() {
-    const client = new BaseConvexClient("https://test.convex.cloud", () => {}, {
-      webSocketConstructor: liveWebSocket(),
+  let client: BaseConvexClient;
+
+  function startClient(webSocketConstructor = liveWebSocket()) {
+    client = new BaseConvexClient("https://test.convex.cloud", () => {}, {
+      webSocketConstructor,
       logger: false,
       unsavedChangesWarning: false,
     });
-    const server = FakeWebSocket.all[0];
-    server.opens();
-    server.hears();
-    return { client, server };
+    return FakeWebSocket.all[0];
   }
 
-  it("reconnects at once when the network returns", async () => {
-    const { client } = startClient();
-    window.dispatchEvent(new Event("online"));
-    expect(FakeWebSocket.all).toHaveLength(2);
+  afterEach(async () => {
     const closed = client.close();
-    FakeWebSocket.all[1].closeArrives();
+    FakeWebSocket.all.at(-1)!.closeArrives();
     await closed;
   });
 
+  // Two idle hours. A server that never pings makes Convex itself reconnect
+  // every minute, so what counts is that this adds nothing to that.
+  it.each([15, 40, Infinity])(
+    "adds no reconnects while idle with a ping every %s s",
+    async (pingEvery) => {
+      async function idle(webSocketConstructor?: typeof WebSocket) {
+        FakeWebSocket.all = [];
+        startClient(webSocketConstructor);
+        let quietFor = 0;
+        for (let second = 0; second < 7200; second++) {
+          const server = FakeWebSocket.all.at(-1)!;
+          if (server.readyState === FakeWebSocket.CONNECTING) {
+            server.opens();
+            quietFor = 0;
+          } else if (++quietFor >= pingEvery) {
+            server.hears();
+            quietFor = 0;
+          }
+          await seconds(1);
+        }
+        return FakeWebSocket.all.length - 1;
+      }
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+      const plain = await idle(WebSocket);
+      const closed = client.close();
+      FakeWebSocket.all.at(-1)!.closeArrives();
+      await closed;
+      const live = await idle(liveWebSocket());
+      expect(live).toBe(plain);
+      if (pingEvery < 60) expect(live).toBe(0);
+    },
+  );
+
+  it("reconnects at once when the network returns", () => {
+    startClient().opens();
+    sleep(11);
+    window.dispatchEvent(new Event("online"));
+    expect(FakeWebSocket.all).toHaveLength(2);
+  });
+
   it("holds an action started right after waking for the new connection", async () => {
-    const { client, server } = startClient();
+    const server = startClient();
+    server.opens();
+    await seconds(15);
+    server.hears();
     sleep(40);
     wake();
     await vi.advanceTimersByTimeAsync(200);
-    void client.action("guesses:submit", { word: "word" });
-    expect(server.sent.map(({ type }) => type)).not.toContain("Action");
+    void client.action("guesses:submit", { word: "word" }).catch(() => {});
+    expect(server.sentTypes()).not.toContain("Action");
 
     await seconds(1.5);
     expect(FakeWebSocket.all).toHaveLength(2);
     FakeWebSocket.all[1].opens();
-    expect(FakeWebSocket.all[1].sent.map(({ type }) => type)).toContain(
-      "Action",
+    expect(FakeWebSocket.all[1].sentTypes()).toContain("Action");
+  });
+
+  // useSubmitGuess goes by these words.
+  it("says so when it loses the connection of an action", async () => {
+    startClient().opens();
+    const lost = client.action("guesses:submit", { word: "word" });
+    const says = expect(lost).rejects.toThrow(
+      "Connection lost while action was in flight",
     );
-    const closed = client.close();
-    FakeWebSocket.all[1].closeArrives();
-    await closed;
+    FakeWebSocket.all[0].closeArrives();
+    await seconds(2);
+    FakeWebSocket.all[1].opens();
+    await says;
   });
 });

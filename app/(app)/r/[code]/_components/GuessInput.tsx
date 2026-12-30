@@ -2,11 +2,10 @@
 
 import { ArrowUp02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useAction } from "convex/react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api } from "@/convex/_generated/api";
+import { useSubmitGuess } from "./use-submit-guess";
 import type { Id } from "@/convex/_generated/dataModel";
 import { runMutation } from "@/lib/report-error";
 import { lazyToast } from "@/lib/toast";
@@ -56,7 +55,7 @@ function GameGuessInput({
   onDuplicate,
   children,
 }: GuessInputProps) {
-  const submit = useAction(api.guesses.submit);
+  const submit = useSubmitGuess();
   // Only mounted once the game has loaded on the client, so reading storage
   // here can't cause a hydration mismatch.
   const [state, setState] = useState<GuessState>(() => ({
