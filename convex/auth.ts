@@ -55,6 +55,7 @@ type StoreArgs =
       type: "userOAuth";
       provider: string;
       providerAccountId: string;
+      profile: { name?: unknown };
       signature: string;
     }
   | { type: "createAccountFromCredentials"; provider: string }
@@ -114,15 +115,26 @@ export const store = internalMutation({
       .query("authVerifiers")
       .withIndex("signature", (q) => q.eq("signature", args.signature))
       .unique();
-    const result = await convexAuthHandler(ctx, fnArgs);
-    const account = await ctx.db
-      .query("authAccounts")
-      .withIndex("providerAndAccountId", (q) =>
-        q
-          .eq("provider", args.provider)
-          .eq("providerAccountId", args.providerAccountId),
-      )
-      .unique();
+    const findAccount = () =>
+      ctx.db
+        .query("authAccounts")
+        .withIndex("providerAndAccountId", (q) =>
+          q
+            .eq("provider", args.provider)
+            .eq("providerAccountId", args.providerAccountId),
+        )
+        .unique();
+    // Convex Auth writes Google's profile over the user on every sign-in. A
+    // player can edit their name, so keep the one they have.
+    const returning = await findAccount();
+    const player =
+      returning === null ? null : await ctx.db.get("users", returning.userId);
+    const { name: _googleName, ...profile } = args.profile;
+    const result = await convexAuthHandler(
+      ctx,
+      player?.name?.trim() ? { args: { ...args, profile } } : fnArgs,
+    );
+    const account = returning ?? (await findAccount());
     if (verifier?.sessionId !== undefined && account !== null) {
       await startGuestMerge(ctx, verifier.sessionId, account.userId);
     }

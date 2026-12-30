@@ -102,6 +102,26 @@ test("a Guest signing in with Google merges into the Google account", async () =
   ]);
 });
 
+test.each([
+  { stored: "Zed", kept: "Zed" },
+  { stored: undefined, kept: "Google User" },
+])(
+  "signing in with Google again leaves a player stored as $stored named $kept",
+  async ({ stored, kept }) => {
+    const t = setupTest();
+    const player = await googleCallback(t, undefined);
+    await t.run((ctx) => ctx.db.patch("users", player!, { name: stored }));
+
+    expect(await googleCallback(t, undefined)).toBe(player);
+
+    const user = await t.run((ctx) => ctx.db.get("users", player!));
+    expect(user).toMatchObject({
+      name: kept,
+      email: "google-account@test.dev",
+    });
+  },
+);
+
 test("Google sign-in merges only a live Guest session", async () => {
   const t = setupTest();
   const guestSession = async (

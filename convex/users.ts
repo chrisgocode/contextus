@@ -12,6 +12,7 @@ import { track } from "./analytics";
 import { guestPromptDecision } from "./lib/guestEngagement";
 import { appError } from "./lib/errors";
 import { canonicalTimeZone } from "./lib/localTime";
+import { MAX_NAME_LENGTH } from "./lib/nameLimits";
 import { playerFromUser } from "./lib/player";
 
 const ACTIVITY_DAYS = 365;
@@ -176,6 +177,12 @@ export const updateProfile = mutation({
     if (name.length === 0) {
       throw new ConvexError("Name is required.");
     }
+    const user = await ctx.db.get("users", currentUserId);
+    // The form sends the name with every save, so an account whose name is
+    // already longer can still change its username or avatar.
+    if (name.length > MAX_NAME_LENGTH && name !== user?.name?.trim()) {
+      throw appError("nameTooLong");
+    }
 
     const normalizedUsername = normalizeUsernameInput(args.username);
     await assertUsernameAvailable(
@@ -184,7 +191,6 @@ export const updateProfile = mutation({
       currentUserId,
     );
 
-    const user = await ctx.db.get("users", currentUserId);
     const previousAvatarId = user?.avatarStorageId;
     const avatarStorageId =
       args.avatarStorageId === previousAvatarId

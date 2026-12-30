@@ -75,6 +75,7 @@ export const roomMessages = {
 
 export const accountMessages = {
   "profile.update": [
+    ["nameTooLong"],
     ["usernameLength"],
     ["usernameCharacters"],
     ["usernameTaken"],
