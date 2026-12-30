@@ -20,27 +20,6 @@ export type DistanceResult =
       error: string;
     };
 
-// Internal protocol: failures never qualify for either cache. The production
-// adapter keeps its existing DistanceResult contract.
-type CacheSource = "hit" | "miss" | "bypass";
-export type DistanceOutcome =
-  | { kind: "known"; score: ScoredLemma; cache: CacheSource }
-  | { kind: "unknown"; message: string; cache: CacheSource }
-  | { kind: "failure"; error: unknown };
-
-function distanceOutcome(
-  result: DistanceResult,
-  cache: CacheSource,
-): DistanceOutcome {
-  return result.ok
-    ? {
-        kind: "known",
-        score: { lemma: result.lemma, distance: result.distance },
-        cache,
-      }
-    : { kind: "unknown", message: result.error, cache };
-}
-
 // Answers questions about a Contexto puzzle's answer. Transport and
 // payload failures throw a user-facing ConvexError; an unknown word is an
 // expected result, not an error.
@@ -51,8 +30,8 @@ export type WordOracle = {
 };
 
 // The word oracle for one Contexto puzzle, with distances served from the
-// wordDistances and unknownWords caches when the caller found them there. Cache provenance stays
-// internal; app-facing turn results keep their existing shape.
+// wordDistances and unknownWords caches when the caller found them there.
+// Failures throw, so they never reach either cache.
 export type ContextoRequest = EventProperties<"contexto_request">;
 
 type DistanceLookup = {
@@ -103,12 +82,9 @@ export function puzzleWordOracle(
       distance: async (
         word: string,
         { beforeRequest }: DistanceLookup,
-      ): Promise<DistanceOutcome> => {
+      ): Promise<DistanceResult> => {
         await beforeRequest();
-        return distanceOutcome(
-          await e2eWordOracle.distance(contextoGameId, word),
-          "bypass",
-        );
+        return await e2eWordOracle.distance(contextoGameId, word);
       },
       tip: (distance: number) => e2eWordOracle.tip(contextoGameId, distance),
       answer: () => e2eWordOracle.answer(contextoGameId),
@@ -118,7 +94,7 @@ export function puzzleWordOracle(
     async distance(
       word: string,
       { cached, lookupMs, beforeRequest }: DistanceLookup,
-    ): Promise<DistanceOutcome> {
+    ): Promise<DistanceResult> {
       if (cached !== null) {
         onRequest({
           endpoint: "distance",
@@ -126,19 +102,14 @@ export function puzzleWordOracle(
           outcome: cached.ok ? "ok" : "unknown_word",
           cache: "hit",
         });
-        return distanceOutcome(cached, "hit");
+        return cached;
       }
       await beforeRequest();
-      let result: DistanceResult;
-      try {
-        result = await timed(
-          "distance",
-          () => contextoOracle.distance(contextoGameId, word),
-          (result) => (result.ok ? "ok" : "unknown_word"),
-        );
-      } catch (error) {
-        return { kind: "failure", error };
-      }
+      const result = await timed(
+        "distance",
+        () => contextoOracle.distance(contextoGameId, word),
+        (result) => (result.ok ? "ok" : "unknown_word"),
+      );
       if (result.ok) {
         await ctx.runMutation(internal.wordOracle._cacheDistance, {
           contextoGameId,
@@ -153,7 +124,7 @@ export function puzzleWordOracle(
           error: result.error,
         });
       }
-      return distanceOutcome(result, "miss");
+      return result;
     },
 
     async tip(distance: number): Promise<ScoredLemma> {

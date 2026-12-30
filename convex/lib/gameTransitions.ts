@@ -32,8 +32,6 @@ export type GuessDecision =
       kind: "record";
       insertGuess: NewGuess;
       gamePatch: GamePatch | null;
-      lastActivityAt: number;
-      upsertHistoryForUserId: Id<"users">;
       won: boolean;
     };
 
@@ -66,8 +64,6 @@ export function decideGuess(
           endedAt: snapshot.now,
         }
       : null,
-    lastActivityAt: snapshot.now,
-    upsertHistoryForUserId: event.userId,
     won,
   };
 }
@@ -83,11 +79,7 @@ export type GiveupSnapshot = {
 
 export type GiveupDecision =
   | { kind: "reject"; reason: "not_in_progress" }
-  | {
-      kind: "finalize";
-      gamePatch: GamePatch;
-      lastActivityAt: number;
-    };
+  | { kind: "finalize"; gamePatch: GamePatch };
 
 export function decideGiveup(
   snapshot: GiveupSnapshot,
@@ -103,6 +95,5 @@ export function decideGiveup(
       answerLemma: event.answerLemma,
       endedAt: snapshot.now,
     },
-    lastActivityAt: snapshot.now,
   };
 }

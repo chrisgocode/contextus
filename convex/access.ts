@@ -42,10 +42,7 @@ export async function requireUser(ctx: DbCtx): Promise<Id<"users">> {
 }
 
 export async function requireRegisteredUser(ctx: DbCtx): Promise<Id<"users">> {
-  const userId = await getCurrentUserId(ctx);
-  if (userId === null) {
-    throw appError("notAuthenticated");
-  }
+  const userId = await requireUser(ctx);
   const user = await ctx.db.get("users", userId);
   if (user === null || user.isAnonymous === true) {
     throw new ConvexError("Registered account required");
@@ -56,13 +53,13 @@ export async function requireRegisteredUser(ctx: DbCtx): Promise<Id<"users">> {
 type ByGame = { gameId: Id<"games"> };
 type ByRoom = { roomId: Id<"rooms"> };
 
-export type RoomAccess = {
+type RoomAccess = {
   userId: Id<"users">;
   room: Doc<"rooms">;
   membership: Doc<"roomMembers">;
 };
 
-export type GameAccess = RoomAccess & {
+type GameAccess = RoomAccess & {
   game: Doc<"games">;
 };
 
