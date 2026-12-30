@@ -7,7 +7,7 @@ See the [README](../README.md#quick-start) for first-time setup.
 `bun run dev` first runs `predev`, which does two things:
 
 1. `convex init` links the project to a Convex deployment. On first run it prompts you to log in.
-2. `setup.mjs --once` runs `npx @convex-dev/auth` a single time to generate the Convex Auth signing keys (`JWT_PRIVATE_KEY`, `JWKS`, `SITE_URL`). It then writes `SETUP_SCRIPT_RAN=1` to `.env.local` so it doesn't run again.
+2. `setup.mjs --once` runs `npx @convex-dev/auth` a single time to generate the Convex Auth signing keys (`JWT_PRIVATE_KEY`, `JWKS`, `SITE_URL`). Once that succeeds, it writes `SETUP_SCRIPT_RAN=1` to `.env.local` so it doesn't run again.
 
 After that, `convex dev` watches `convex/` and pushes functions to your dev deployment, and `next dev` serves the app.
 

@@ -31,8 +31,10 @@ const result = spawnSync("npx", ["@convex-dev/auth", "--skip-git-check"], {
   stdio: "inherit",
 });
 
-if (runOnceWorkflow) {
+// Only a finished setup counts as run; a failed one is tried again next time.
+if (runOnceWorkflow && result.status === 0) {
   fs.writeFileSync(".env.local", `\nSETUP_SCRIPT_RAN=1\n`, { flag: "a" });
 }
 
-process.exit(result.status);
+// The status is null when npx could not start or was killed.
+process.exit(result.status ?? 1);
