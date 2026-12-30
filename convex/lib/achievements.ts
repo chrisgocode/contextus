@@ -52,47 +52,46 @@ export type AchievementId =
   | "early_bird"
   | "comeback_kid";
 
-export type AchievementDefinition = {
+type AchievementDefinition = {
   id: AchievementId;
   target: number;
   hidden: boolean;
-  active: boolean;
 };
 
 export const achievementDefinitions: AchievementDefinition[] = [
-  { id: "youll_get_there", target: 1, hidden: false, active: true },
-  { id: "getting_warmer", target: 1, hidden: false, active: true },
-  { id: "hot_on_the_trail", target: 1, hidden: false, active: true },
-  { id: "bullseye", target: 1, hidden: false, active: true },
-  { id: "word_explorer", target: 10, hidden: false, active: true },
-  { id: "on_a_roll", target: 3, hidden: false, active: true },
-  { id: "sharp_mind", target: 1, hidden: false, active: true },
-  { id: "habit_formed", target: 7, hidden: false, active: true },
-  { id: "linguist", target: 50, hidden: false, active: true },
-  { id: "lucky_shot", target: 1, hidden: false, active: true },
-  { id: "it_happens", target: 250, hidden: false, active: true },
-  { id: "the_mellow_yellow", target: 100, hidden: false, active: true },
-  { id: "green_thumb", target: 50, hidden: false, active: true },
-  { id: "scorching_hot", target: 1, hidden: false, active: true },
-  { id: "mind_reader", target: 1, hidden: false, active: true },
-  { id: "unstoppable", target: 15, hidden: false, active: true },
-  { id: "lexicon_master", target: 100, hidden: false, active: true },
-  { id: "really", target: 1000, hidden: false, active: true },
-  { id: "lukewarm", target: 500, hidden: false, active: true },
-  { id: "green_machine", target: 250, hidden: false, active: true },
-  { id: "no_backtracking", target: 1, hidden: false, active: true },
-  { id: "psychic", target: 1, hidden: false, active: true },
-  { id: "century_club", target: 30, hidden: false, active: true },
-  { id: "one_and_done", target: 1, hidden: false, active: true },
-  { id: "dictionary_incarnate", target: 250, hidden: false, active: true },
-  { id: "skill_issue", target: 5000, hidden: false, active: true },
-  { id: "close_enough", target: 2500, hidden: false, active: true },
-  { id: "flow_state", target: 1000, hidden: false, active: true },
-  { id: "so_close", target: 1, hidden: true, active: true },
-  { id: "rabbit_hole", target: 50, hidden: true, active: true },
-  { id: "night_owl", target: 1, hidden: true, active: true },
-  { id: "early_bird", target: 1, hidden: true, active: true },
-  { id: "comeback_kid", target: 1, hidden: true, active: true },
+  { id: "youll_get_there", target: 1, hidden: false },
+  { id: "getting_warmer", target: 1, hidden: false },
+  { id: "hot_on_the_trail", target: 1, hidden: false },
+  { id: "bullseye", target: 1, hidden: false },
+  { id: "word_explorer", target: 10, hidden: false },
+  { id: "on_a_roll", target: 3, hidden: false },
+  { id: "sharp_mind", target: 1, hidden: false },
+  { id: "habit_formed", target: 7, hidden: false },
+  { id: "linguist", target: 50, hidden: false },
+  { id: "lucky_shot", target: 1, hidden: false },
+  { id: "it_happens", target: 250, hidden: false },
+  { id: "the_mellow_yellow", target: 100, hidden: false },
+  { id: "green_thumb", target: 50, hidden: false },
+  { id: "scorching_hot", target: 1, hidden: false },
+  { id: "mind_reader", target: 1, hidden: false },
+  { id: "unstoppable", target: 15, hidden: false },
+  { id: "lexicon_master", target: 100, hidden: false },
+  { id: "really", target: 1000, hidden: false },
+  { id: "lukewarm", target: 500, hidden: false },
+  { id: "green_machine", target: 250, hidden: false },
+  { id: "no_backtracking", target: 1, hidden: false },
+  { id: "psychic", target: 1, hidden: false },
+  { id: "century_club", target: 30, hidden: false },
+  { id: "one_and_done", target: 1, hidden: false },
+  { id: "dictionary_incarnate", target: 250, hidden: false },
+  { id: "skill_issue", target: 5000, hidden: false },
+  { id: "close_enough", target: 2500, hidden: false },
+  { id: "flow_state", target: 1000, hidden: false },
+  { id: "so_close", target: 1, hidden: true },
+  { id: "rabbit_hole", target: 50, hidden: true },
+  { id: "night_owl", target: 1, hidden: true },
+  { id: "early_bird", target: 1, hidden: true },
+  { id: "comeback_kid", target: 1, hidden: true },
 ];
 
 // Longest streak any achievement asks for; older solve days never matter.
@@ -114,7 +113,7 @@ export type GamePlayerStats = {
   noBacktrackingSoFar: boolean;
 };
 
-export type UserGameHistoryState = {
+type UserGameHistoryState = {
   firstAttemptAt?: number;
   firstAttemptDistance?: number;
   firstSolvedAt?: number;
@@ -138,11 +137,11 @@ const COLOR_COUNTERS = {
   green: "greenGuesses",
 } as const satisfies Record<ColorBucket, CounterRuleId>;
 
-export type ColorCounter = (typeof COLOR_COUNTERS)[ColorBucket];
+type ColorCounter = (typeof COLOR_COUNTERS)[ColorBucket];
 
 export type AchievementRepository = {
-  getOrCreateStats(userId: Id<"users">): Promise<AchievementStats>;
-  saveStats(userId: Id<"users">, stats: AchievementStats): Promise<void>;
+  // Counts one more solved puzzle and returns the new total.
+  addSolve(userId: Id<"users">): Promise<number>;
   updateProgress(
     userId: Id<"users">,
     achievementId: AchievementId,
@@ -188,14 +187,16 @@ export type AchievementRepository = {
   ): Promise<string[]>;
 };
 
+type UnlockForUser = (
+  userId: Id<"users">,
+  achievementId: AchievementId,
+  now: number,
+) => Promise<void>;
+
 export function createAchievementService(deps: {
   repo: AchievementRepository;
-  definitions?: AchievementDefinition[];
-  classify?: (distance: number) => ColorBucket;
 }) {
-  const definitions = deps.definitions ?? achievementDefinitions;
-  const definitionMap = new Map(definitions.map((d) => [d.id, d]));
-  const classify = deps.classify ?? classifyDistance;
+  const definitionMap = new Map(achievementDefinitions.map((d) => [d.id, d]));
 
   async function updateProgress(
     userId: Id<"users">,
@@ -215,28 +216,10 @@ export function createAchievementService(deps: {
     );
   }
 
-  function isActiveAchievement(achievementId: AchievementId): boolean {
-    return definitionMap.get(achievementId)?.active === true;
-  }
-
-  async function unlock(
-    userId: Id<"users">,
-    achievementId: AchievementId,
-    now: number,
-  ) {
-    const definition = definitionMap.get(achievementId);
-    if (definition === undefined || !definition.active) return false;
-    return await deps.repo.unlock(userId, achievementId, now);
-  }
-
   async function recordAcceptedGuess(event: AcceptedGuessEvent) {
     const newlyUnlockedAchievementIds: AchievementId[] = [];
-    const unlockForUser = async (
-      userId: Id<"users">,
-      achievementId: AchievementId,
-      now: number,
-    ) => {
-      const unlocked = await unlock(userId, achievementId, now);
+    const unlockForUser: UnlockForUser = async (userId, achievementId, now) => {
+      const unlocked = await deps.repo.unlock(userId, achievementId, now);
       if (unlocked && userId === event.userId) {
         newlyUnlockedAchievementIds.push(achievementId);
       }
@@ -244,7 +227,7 @@ export function createAchievementService(deps: {
 
     if (event.source !== "guess") return newlyUnlockedAchievementIds;
 
-    const color = COLOR_COUNTERS[classify(event.distance)];
+    const color = COLOR_COUNTERS[classifyDistance(event.distance)];
     const {
       colorTotal,
       playerStats,
@@ -301,12 +284,6 @@ export function createAchievementService(deps: {
               rule.predicateId !== "winnerTeamGuessesUnder5"
             )
               continue;
-            await updateProgress(
-              participantUserId,
-              rule.achievementId,
-              rule.progress,
-              event.now,
-            );
             await unlockForUser(
               participantUserId,
               rule.achievementId,
@@ -341,19 +318,12 @@ export function createAchievementService(deps: {
   async function applySolveTotals(
     userId: Id<"users">,
     now: number,
-    unlockForUser: (
-      userId: Id<"users">,
-      achievementId: AchievementId,
-      now: number,
-    ) => Promise<void>,
+    unlockForUser: UnlockForUser,
   ) {
-    const stats = await deps.repo.getOrCreateStats(userId);
-    stats.uniqueSolves += 1;
-    await deps.repo.saveStats(userId, stats);
     await applyCounterRules(
       userId,
       "uniqueSolves",
-      stats.uniqueSolves,
+      await deps.repo.addSolve(userId),
       now,
       unlockForUser,
     );
@@ -364,11 +334,7 @@ export function createAchievementService(deps: {
     userId: Id<"users">,
     contextoGameId: number,
     now: number,
-    unlockForUser: (
-      userId: Id<"users">,
-      achievementId: AchievementId,
-      now: number,
-    ) => Promise<void>,
+    unlockForUser: UnlockForUser,
   ) {
     const timeZone = (await deps.repo.getTimeZone(userId)) ?? DEFAULT_TIME_ZONE;
     const local = localTime(now, timeZone);
@@ -380,8 +346,6 @@ export function createAchievementService(deps: {
       minutesSinceRelease:
         local.dayKey === releaseDayKey ? local.minuteOfDay : null,
     })) {
-      if (!isActiveAchievement(rule.achievementId)) continue;
-      await updateProgress(userId, rule.achievementId, rule.progress, now);
       await unlockForUser(userId, rule.achievementId, now);
     }
     await applySolveStreak(userId, local, now, unlockForUser);
@@ -391,11 +355,7 @@ export function createAchievementService(deps: {
     userId: Id<"users">,
     { dayKey }: LocalTime,
     now: number,
-    unlockForUser: (
-      userId: Id<"users">,
-      achievementId: AchievementId,
-      now: number,
-    ) => Promise<void>,
+    unlockForUser: UnlockForUser,
   ) {
     if (!(await deps.repo.recordSolveDay(userId, dayKey))) return;
     const recentDays = await deps.repo.listSolveDaysThrough(
@@ -417,15 +377,10 @@ export function createAchievementService(deps: {
     counterId: CounterRuleId,
     value: number,
     now: number,
-    unlockForUser: (
-      userId: Id<"users">,
-      achievementId: AchievementId,
-      now: number,
-    ) => Promise<void>,
+    unlockForUser: UnlockForUser,
     thresholds: "all" | "reached now" = "all",
   ) {
     for (const rule of evaluateCounterRules(counterId, value)) {
-      if (!isActiveAchievement(rule.achievementId)) continue;
       // Profiles read progress on the other counters from the counters.
       if (counterId === "streakDays") {
         await updateProgress(userId, rule.achievementId, value, now);
@@ -441,15 +396,9 @@ export function createAchievementService(deps: {
     userId: Id<"users">,
     context: EventRuleContext,
     now: number,
-    unlockForUser: (
-      userId: Id<"users">,
-      achievementId: AchievementId,
-      now: number,
-    ) => Promise<void>,
+    unlockForUser: UnlockForUser,
   ) {
     for (const rule of matchingEventRules(context)) {
-      if (!isActiveAchievement(rule.achievementId)) continue;
-      await updateProgress(userId, rule.achievementId, rule.progress, now);
       await unlockForUser(userId, rule.achievementId, now);
     }
   }
@@ -463,7 +412,7 @@ export function createAchievementService(deps: {
     now: number,
   ) {
     await applyCounterRules(userId, counterId, value, now, async (...args) => {
-      await unlock(...args);
+      await deps.repo.unlock(...args);
     });
   }
 

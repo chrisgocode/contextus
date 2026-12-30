@@ -1,7 +1,7 @@
 import { getOrCreateHistory } from "./lib/playerHistory";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { MutationCtx, QueryCtx } from "./_generated/server";
+import type { MutationCtx } from "./_generated/server";
 import { query } from "./_generated/server";
 import { getCurrentUserId } from "./access";
 import {
@@ -22,7 +22,12 @@ import {
   type CounterRuleId,
   counterAchievementRules,
 } from "./lib/achievementRules";
-import { findPlayerStats, storeCurrentGame } from "./lib/playerGameStats";
+import {
+  findAchievementStats,
+  findPlayerStats,
+  storeCurrentGame,
+} from "./lib/playerGameStats";
+import { findUserByUsername } from "./lib/usernames";
 
 type DbCtx = Pick<MutationCtx, "db">;
 
@@ -36,7 +41,7 @@ const INITIAL_STATS: AchievementStats = {
 export const listForProfile = query({
   args: { username: v.string() },
   handler: async (ctx, { username }) => {
-    const user = await getUserByUsername(ctx, username.trim());
+    const user = await findUserByUsername(ctx, username);
     if (user === null) return null;
 
     const currentUserId = await getCurrentUserId(ctx);
@@ -50,7 +55,7 @@ export const listForProfile = query({
         .query("userAchievementProgress")
         .withIndex("by_user_achievement", (q) => q.eq("userId", user._id))
         .collect(),
-      isCurrentUser ? getStatsRow(ctx, user._id) : null,
+      isCurrentUser ? findAchievementStats(ctx, user._id) : null,
     ]);
     const counted = countedProgress(stats);
 
@@ -137,23 +142,19 @@ export async function applyCounterAchievements(
 
 function createConvexAchievementRepository(ctx: DbCtx): AchievementRepository {
   return {
-    async getOrCreateStats(userId) {
-      const row = await getStatsRow(ctx, userId);
-      if (row !== null) return statsFromRow(row);
-      await ctx.db.insert("userAchievementStats", {
-        userId,
-        ...INITIAL_STATS,
-      });
-      return { ...INITIAL_STATS };
-    },
-
-    async saveStats(userId, stats) {
-      const row = await getStatsRow(ctx, userId);
+    async addSolve(userId) {
+      const row = await findAchievementStats(ctx, userId);
+      const uniqueSolves = (row?.uniqueSolves ?? 0) + 1;
       if (row === null) {
-        await ctx.db.insert("userAchievementStats", { userId, ...stats });
+        await ctx.db.insert("userAchievementStats", {
+          userId,
+          ...INITIAL_STATS,
+          uniqueSolves,
+        });
       } else {
-        await ctx.db.patch("userAchievementStats", row._id, stats);
+        await ctx.db.patch("userAchievementStats", row._id, { uniqueSolves });
       }
+      return uniqueSolves;
     },
 
     async updateProgress(userId, achievementId, current, target, hidden, now) {
@@ -208,7 +209,7 @@ function createConvexAchievementRepository(ctx: DbCtx): AchievementRepository {
     // to this Game.
     async recordRealGuess(event, color) {
       const { gameId, userId } = event;
-      const row = await getStatsRow(ctx, userId);
+      const row = await findAchievementStats(ctx, userId);
       const lifetime = row === null ? { ...INITIAL_STATS } : statsFromRow(row);
       lifetime[color] += 1;
 
@@ -304,13 +305,6 @@ function createConvexAchievementRepository(ctx: DbCtx): AchievementRepository {
   };
 }
 
-async function getStatsRow(ctx: Pick<QueryCtx, "db">, userId: Id<"users">) {
-  return await ctx.db
-    .query("userAchievementStats")
-    .withIndex("by_user", (q) => q.eq("userId", userId))
-    .unique();
-}
-
 function statsFromRow(row: Doc<"userAchievementStats">): AchievementStats {
   return {
     redGuesses: row.redGuesses,
@@ -330,12 +324,5 @@ async function getProgressRow(
     .withIndex("by_user_achievement", (q) =>
       q.eq("userId", userId).eq("achievementId", achievementId),
     )
-    .unique();
-}
-
-async function getUserByUsername(ctx: Pick<QueryCtx, "db">, username: string) {
-  return await ctx.db
-    .query("users")
-    .withIndex("by_username", (q) => q.eq("username", username.toLowerCase()))
     .unique();
 }
