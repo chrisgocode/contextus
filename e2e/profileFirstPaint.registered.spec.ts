@@ -63,7 +63,10 @@ test("a profile is on screen before any JavaScript, and stays", async ({
     await expect(
       visitor.getByRole("heading", { name: player.name }),
     ).toBeVisible();
-    await expect(visitor.getByText("Activity", { exact: true })).toBeVisible();
+    // Within main: the server's HTML waits outside it for a moment first.
+    await expect(
+      visitor.getByRole("main").getByText("Activity", { exact: true }),
+    ).toBeVisible();
     await expect(
       visitor.getByRole("heading", { name: "Achievements" }),
     ).toBeVisible();
