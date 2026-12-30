@@ -71,6 +71,8 @@ These came up in the history too, but didn't fail on the baseline, so they have 
 - Skipping sections of the PR template (151 of 163 PRs).
 - Running checks before `bun install` in a new worktree (44 of 91 sessions). It passed 2 of 4 runs, under a check that also failed runs for looking inside `node_modules`. The runs notice and install.
 
+With the rules in `AGENTS.md`, `docs/agents/pull-requests.md` and the PR template as of the commit that added `results/after.json`, all 11 cases pass 4 of 4 runs.
+
 The PR cases can't take screenshots. They check that the description accounts for all four pictures, not that the pictures exist.
 
 ## Add or change a case
