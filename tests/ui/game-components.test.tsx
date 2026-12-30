@@ -1385,6 +1385,27 @@ describe("GuessList", () => {
     expect(screen.queryByText("Earlier guess")).toBeNull();
   });
 
+  it("moves the highlight with the latest and repeated guess", () => {
+    const highlighted = () =>
+      [...screen.getByTestId(testIds.guessList).children]
+        .filter((row) => row.hasAttribute("data-highlighted"))
+        .map((row) => row.querySelector(".truncate")?.textContent);
+    const page = render(list());
+    for (const [lemma, distance] of [
+      ["one", 1],
+      ["two", 2],
+      ["three", 3],
+    ] as const) {
+      land(lemma, distance);
+      page.rerender(list());
+      expect(highlighted()).toEqual([lemma]);
+    }
+    page.rerender(list({ duplicate: "one" }));
+    expect(highlighted()).toEqual(["one", "three"]);
+    page.rerender(list());
+    expect(highlighted()).toEqual(["three"]);
+  });
+
   it("confirms a duplicate whose row hasn't arrived", () => {
     const page = render(list());
     land("near", 1);
