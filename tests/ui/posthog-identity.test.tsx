@@ -13,8 +13,10 @@ const analytics = vi.hoisted(() => ({
   user: { _id: "guest-1", isAnonymous: true },
 }));
 
+vi.mock("@/lib/use-session-auth", () => ({
+  useSessionAuth: () => analytics.auth,
+}));
 vi.mock("convex/react", () => ({
-  useConvexAuth: () => analytics.auth,
   useQuery: () => analytics.user,
 }));
 vi.mock("@/lib/posthog-client", () => ({

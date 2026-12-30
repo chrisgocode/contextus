@@ -22,7 +22,6 @@ vi.mock("convex/react", async () => {
   const { getFunctionName } = await import("convex/server");
   return {
     useConvex: () => ({ url: "https://convex.test" }),
-    useConvexAuth: convex.useConvexAuth,
     useQuery: convex.useQuery,
     useMutation: (reference: Parameters<typeof getFunctionName>[0]) => {
       const name = getFunctionName(reference).replace("presence:", "");
@@ -32,6 +31,10 @@ vi.mock("convex/react", async () => {
     },
   };
 });
+
+vi.mock("@/lib/use-session-auth", () => ({
+  useSessionAuth: convex.useConvexAuth,
+}));
 
 const sendBeacon = vi.fn();
 

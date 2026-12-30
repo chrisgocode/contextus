@@ -2,13 +2,14 @@
 
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useConvexAuth, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { lazyToast } from "@/lib/toast";
+import { useSessionAuth } from "@/lib/use-session-auth";
 import { InviteAnswers, useInviteAnswer } from "./FriendsPanel";
 
 type Invite = FunctionReturnType<typeof api.friends.openInvites>[number];
@@ -22,7 +23,7 @@ const toastId = (invite: Pick<Invite, "_id">) => `invite-${invite._id}`;
 // component on pages outside the app, so its toasts go when it does, and when
 // the viewer signs out.
 export function InviteToasts() {
-  const { isAuthenticated } = useConvexAuth();
+  const { isAuthenticated } = useSessionAuth();
   const invites = useQuery(
     api.friends.openInvites,
     isAuthenticated ? {} : "skip",

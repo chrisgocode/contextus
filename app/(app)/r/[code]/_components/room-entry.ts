@@ -1,7 +1,7 @@
 "use client";
 
 import { useAuthActions } from "@convex-dev/auth/react";
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import {
   createContext,
@@ -16,6 +16,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { appErrorData } from "@/convex/lib/errors";
 import type { ErrorContext } from "@/lib/client-errors";
 import { reportClientError, runMutation } from "@/lib/report-error";
+import { useSessionAuth } from "@/lib/use-session-auth";
 import { isCreatedRoom, takeCreatedRoom } from "./created-room";
 import { peekJoinSource, takeJoinSource } from "./join-source";
 
@@ -52,13 +53,13 @@ export type RoomEntryAuth = {
 };
 
 function useConvexEntryAuth(): RoomEntryAuth {
-  const { isLoading, isAuthenticated } = useConvexAuth();
+  const { isLoading, isAuthenticated } = useSessionAuth();
   const { signIn } = useAuthActions();
   return { isLoading, isAuthenticated, signIn };
 }
 
 /**
- * Where Room entry reads auth from: Convex Auth, unless a test provides
+ * Where Room entry reads auth from: the viewer's session, unless a test provides
  * another hook. The hook must stay the same for the life of the tree.
  */
 export const RoomEntryAuthContext =
