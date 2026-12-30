@@ -1,7 +1,7 @@
 "use client";
 
 import type { FunctionReturnType } from "convex/server";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { notFound, useRouter } from "next/navigation";
 import {
   type ChangeEvent,
@@ -24,6 +24,7 @@ import { runMutation } from "@/lib/report-error";
 import { shrinkAvatar } from "@/lib/shrink-avatar";
 import { Achievements } from "./Achievements";
 import { ActivityGraph } from "./ActivityGraph";
+import { useProfileQuery as useQuery } from "./server-profile";
 
 // Mirrors the limits updateProfile enforces on the server.
 const AVATAR_ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
@@ -376,15 +377,16 @@ function ProfileEditor({
             onChange={handleAvatarChange}
           />
           {canEdit ? (
-            <button
-              type="button"
-              aria-label="Change profile picture"
-              className="cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-              disabled={isBusy}
-              onClick={handleAvatarClick}
-            >
-              {avatar}
-            </button>
+            <form action={handleAvatarClick} className="contents">
+              <button
+                type="submit"
+                aria-label="Change profile picture"
+                className="cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                disabled={isBusy}
+              >
+                {avatar}
+              </button>
+            </form>
           ) : (
             avatar
           )}
@@ -456,13 +458,18 @@ function ProfileEditor({
                 </div>
               </form>
             ) : (
-              <Button
-                disabled={isBusy}
-                onClick={beginEditing}
-                className="w-full justify-center hover:bg-muted/80"
-              >
-                Edit Profile
-              </Button>
+              // This can be on screen before its JavaScript has loaded. React
+              // keeps a form's submissions until then and runs them, unlike
+              // clicks.
+              <form action={beginEditing}>
+                <Button
+                  type="submit"
+                  disabled={isBusy}
+                  className="w-full justify-center hover:bg-muted/80"
+                >
+                  Edit Profile
+                </Button>
+              </form>
             ))}
         </div>
       </section>
