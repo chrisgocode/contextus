@@ -183,12 +183,18 @@ test("a Guest who signs in with a password keeps their room and activity", async
   const guestToken = await authToken(context);
   const otherTab = await openGuestTab(context);
 
-  const { email } =
-    await test.step("sign up from the Guest's browser", async () => {
+  // Signing up outside the page leaves it open as the Guest. The merge ends the
+  // Guest's session, and the page then reloads to pick up the account. Wait for
+  // that reload: a navigation that overlaps it is aborted.
+  const [{ email }] = await Promise.all([
+    test.step("sign up from the Guest's browser", async () => {
       const user = await registerContext(context);
       expect(await authToken(context)).not.toBe(guestToken);
       return user;
-    });
+    }),
+    test.step("the Guest's page reloads as the account", () =>
+      page.waitForEvent("load")),
+  ]);
 
   await test.step("the account keeps the Guest's room and activity", () =>
     expectGuestDataKept(context, page, email, roomUrl));
