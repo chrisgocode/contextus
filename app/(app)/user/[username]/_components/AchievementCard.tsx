@@ -3,7 +3,6 @@
 import Image, { type StaticImageData } from "next/image";
 import type { Achievement } from "@/app/_components/achievement-metadata";
 import { Badge } from "@/components/ui/badge";
-import { Field } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
 import ProgressLabel from "./ProgressLabel";
 
@@ -86,18 +85,16 @@ export function AchievementCard({
           </div>
         </div>
 
-        <div>
-          <Field className="relative w-full">
-            <span id={progressLabelId} className="sr-only">
-              {achievement.name} progress {progressValue}%
-            </span>
-            <ProgressLabel
-              id={progressId}
-              value={progressValue}
-              aria-labelledby={progressLabelId}
-              aria-valuetext={`${progressValue}% complete`}
-            />
-          </Field>
+        <div className="relative">
+          <span id={progressLabelId} className="sr-only">
+            {achievement.name} progress {progressValue}%
+          </span>
+          <ProgressLabel
+            id={progressId}
+            value={progressValue}
+            aria-labelledby={progressLabelId}
+            aria-valuetext={`${progressValue}% complete`}
+          />
         </div>
       </div>
     </article>
