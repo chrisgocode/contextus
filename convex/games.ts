@@ -1,6 +1,4 @@
 import { ConvexError, v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
-import type { MutationCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { getCurrentUserId, requireHostByRoom, tryMemberByRoom } from "./access";
 import { getOrCreateHistory } from "./lib/playerHistory";
@@ -39,7 +37,7 @@ export const start = mutation({
       status: "in_progress",
       startedAt: now,
     });
-    await upsertHistory(ctx, userId, contextoGameId);
+    await getOrCreateHistory(ctx, userId, contextoGameId, now);
     await touchRoomActivity(ctx, roomId, now);
     await track(ctx, userId, {
       name: "game_started",
@@ -95,11 +93,3 @@ export const listFinished = query({
       .take(1);
   },
 });
-
-export async function upsertHistory(
-  ctx: Pick<MutationCtx, "db">,
-  userId: Id<"users">,
-  contextoGameId: number,
-): Promise<void> {
-  await getOrCreateHistory(ctx, userId, contextoGameId, Date.now());
-}

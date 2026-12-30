@@ -1,13 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Doc } from "./_generated/dataModel";
-import {
-  action,
-  internalMutation,
-  internalQuery,
-  mutation,
-  query,
-} from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { action, internalMutation, mutation, query } from "./_generated/server";
 import {
   requireHostByRoom,
   requireLiveMemberByGame,
@@ -270,7 +264,7 @@ export const _startApproval = internalMutation({
     switch (state.kind) {
       case "overdue":
         await markExpired(ctx, req);
-        return false;
+        return null;
       case "waiting":
       case "approval-started":
         // Preserve retries before the original deadline. After it, retries
@@ -284,14 +278,7 @@ export const _startApproval = internalMutation({
       default:
         throw appError("requestHandled");
     }
-    return true;
-  },
-});
-
-export const _read = internalQuery({
-  args: { requestId: v.id("pendingRequests") },
-  handler: async (ctx, { requestId }) => {
-    return await ctx.db.get("pendingRequests", requestId);
+    return { gameId: req.gameId, type: req.type };
   },
 });
 
@@ -301,22 +288,13 @@ export const approve = action({
     ctx,
     { requestId },
   ): Promise<{ lemma: string; distance?: number }> => {
-    const req: Doc<"pendingRequests"> | null = await ctx.runQuery(
-      internal.requests._read,
-      { requestId },
-    );
-    if (req === null) {
+    const started: { gameId: Id<"games">; type: RequestType } | null =
+      await ctx.runMutation(internal.requests._startApproval, { requestId });
+    if (started === null) {
       throw appError("requestHandled");
     }
-    const started: boolean = await ctx.runMutation(
-      internal.requests._startApproval,
-      { requestId },
-    );
-    if (!started) {
-      throw appError("requestHandled");
-    }
-    const { gameId } = req;
-    switch (req.type) {
+    const { gameId, type } = started;
+    switch (type) {
       case "hint":
         return await performTurn(ctx, {
           gameId,

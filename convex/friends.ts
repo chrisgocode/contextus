@@ -25,7 +25,7 @@ import {
   invitedAmong,
   listOpenFor,
 } from "./lib/invites";
-import { isLiveMember } from "./lib/roomMembership";
+import { isLiveMember, lastRoomActivityAt } from "./lib/roomMembership";
 
 export const sendRequest = mutation({
   args: {
@@ -208,13 +208,10 @@ export const suggestions = query({
       .order("desc")
       .take(MAX_SUGGESTION_ROOMS);
     const rooms = await Promise.all(
-      memberships.map(async ({ roomId }) => {
-        const activity = await ctx.db
-          .query("roomActivity")
-          .withIndex("by_room", (q) => q.eq("roomId", roomId))
-          .unique();
-        return { roomId, lastActivityAt: activity?.lastActivityAt ?? 0 };
-      }),
+      memberships.map(async ({ roomId }) => ({
+        roomId,
+        lastActivityAt: await lastRoomActivityAt(ctx, roomId),
+      })),
     );
     rooms.sort((a, b) => b.lastActivityAt - a.lastActivityAt);
 
