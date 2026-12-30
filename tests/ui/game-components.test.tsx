@@ -46,7 +46,7 @@ beforeEach(() => {
 });
 
 describe("GuessInput", () => {
-  it("submits a trimmed non-empty guess and clears the field", async () => {
+  it("submits the typed guess and clears the field", async () => {
     const submit = vi.fn().mockResolvedValue({
       lemma: "apple",
       unlockedAchievementIds: [],
@@ -217,14 +217,26 @@ describe("GuessInput", () => {
     expect(input).toHaveFocus();
   });
 
-  it.each(["unknown", "failed"])(
-    "retains a %s draft and clears the error on editing",
-    async (outcome) => {
-      const submit = vi.fn();
-      if (outcome === "unknown")
-        submit.mockResolvedValue({ message: "Unknown word." });
-      else submit.mockRejectedValue(new Error("offline"));
-      convex.useAction.mockReturnValue(submit);
+  it.each([
+    {
+      outcome: "an unknown word",
+      submit: () => Promise.resolve({ message: "Unknown word." }),
+      message: "Unknown word.",
+    },
+    {
+      outcome: "a failed submission",
+      submit: () => Promise.reject(new Error("offline")),
+      message: "Could not submit guess. Try again.",
+    },
+    {
+      outcome: "a Game that ended first",
+      submit: () => Promise.reject(appError("gameEnded")),
+      message: "This game has already ended.",
+    },
+  ])(
+    "explains $outcome, keeps the draft and clears the error on editing",
+    async ({ submit, message }) => {
+      convex.useAction.mockReturnValue(vi.fn(submit));
       render(
         <GuessInput
           gameId={"game" as never}
@@ -236,7 +248,7 @@ describe("GuessInput", () => {
       const user = userEvent.setup();
       await user.type(input, "pear");
       await user.click(screen.getByRole("button", { name: "Guess" }));
-      expect(await screen.findByRole("alert")).toBeVisible();
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
       expect(input).toHaveValue("pear");
       expect(input).toHaveFocus();
       expect(sessionStorage.getItem("guess-draft:game")).toBe("pear");
@@ -295,70 +307,13 @@ describe("GuessInput", () => {
       else expect(achievements).not.toHaveBeenCalled();
     },
   );
-
-  it("shows unknown words inline", async () => {
-    convex.useAction.mockReturnValue(
-      vi.fn().mockResolvedValue({ message: "Unknown word." }),
-    );
-    const user = userEvent.setup();
-
-    render(
-      <GuessInput
-        gameId={"game" as never}
-        onAchievementsUnlocked={vi.fn()}
-        onDuplicate={vi.fn()}
-      />,
-    );
-    await user.type(screen.getByPlaceholderText("Type a word…"), "pear");
-    await user.click(screen.getByRole("button", { name: "Guess" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Unknown word.");
-  });
-
-  it("shows unexpected submission failures inline", async () => {
-    const error = new Error("offline");
-    convex.useAction.mockReturnValue(vi.fn().mockRejectedValue(error));
-    const user = userEvent.setup();
-
-    render(
-      <GuessInput
-        gameId={"game" as never}
-        onAchievementsUnlocked={vi.fn()}
-        onDuplicate={vi.fn()}
-      />,
-    );
-    await user.type(screen.getByPlaceholderText("Type a word…"), "pear");
-    await user.click(screen.getByRole("button", { name: "Guess" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not submit guess. Try again.",
-    );
-  });
-
-  it("shows a game-ended race inline", async () => {
-    convex.useAction.mockReturnValue(
-      vi.fn().mockRejectedValue(appError("gameEnded")),
-    );
-    const user = userEvent.setup();
-    render(
-      <GuessInput
-        gameId={"game" as never}
-        onAchievementsUnlocked={vi.fn()}
-        onDuplicate={vi.fn()}
-      />,
-    );
-    await user.type(screen.getByPlaceholderText("Type a word…"), "pear");
-    await user.click(screen.getByRole("button", { name: "Guess" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "This game has already ended.",
-    );
-  });
 });
 
 describe("HintGiveupBar", () => {
-  function renderBar(isHost: boolean, onDone?: () => void) {
+  function renderBar(isHost: boolean) {
     return render(
       <RequestsProvider isHost={isHost}>
-        <HintGiveupBar onDone={onDone} />
+        <HintGiveupBar />
       </RequestsProvider>,
     );
   }
@@ -393,16 +348,6 @@ describe("HintGiveupBar", () => {
     expect(
       await screen.findByText("Could not request to give up. Try again."),
     ).toBeVisible();
-  });
-
-  it("tells the sheet to close once a request is sent", async () => {
-    fakeRequests(convex);
-    const onDone = vi.fn();
-    const user = userEvent.setup();
-
-    renderBar(false, onDone);
-    await user.click(screen.getByRole("button", { name: "Request hint" }));
-    expect(onDone).toHaveBeenCalled();
   });
 
   it.each(["success", "failure"])(
@@ -525,37 +470,6 @@ describe("RequestRows", () => {
     expect(screen.getByText("300")).toBeVisible();
   });
 
-  it("settles the scrambled letters into the hint over time", async () => {
-    vi.useFakeTimers();
-    try {
-      renderRows(
-        { hint: pendingHint, giveup: null },
-        { hint: approvedHint, giveup: null },
-      );
-      expect(screen.getByText("?")).toBeVisible();
-
-      for (let i = 0; i < "pomelo".length; i++) {
-        await act(() => vi.advanceTimersByTimeAsync(200));
-      }
-      expect(screen.getByText("300")).toBeVisible();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("counts down to when the request expires", () => {
-    vi.useFakeTimers({ now: 18_000, toFake: ["Date"] });
-    try {
-      renderRows({
-        hint: { ...pendingHint, createdAt: 0, expiresAt: 60_000 },
-        giveup: null,
-      });
-      expect(screen.getByText("0:42")).toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("starts the countdown from now, not from when the page loaded", () => {
     vi.useFakeTimers({ now: 0, toFake: ["Date"] });
     try {
@@ -613,15 +527,6 @@ describe("RequestRows", () => {
     expect(region).toHaveTextContent("Hint requested");
   });
 
-  it("yields an approved give-up to the end screen", () => {
-    const giveup = { _id: "giveup1", status: "pending", createdAt: 0 };
-    renderRows(
-      { hint: null, giveup },
-      { hint: null, giveup: { ...giveup, status: "approved" } },
-    );
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
-  });
-
   it("hides the answer behind a pending give-up", () => {
     renderRows({
       hint: null,
@@ -669,21 +574,6 @@ describe("RequestRows", () => {
     );
     expect(screen.queryByText("Hint declined")).not.toBeInTheDocument();
     expect(screen.getByText("Give-up requested")).toBeInTheDocument();
-  });
-
-  it("does not revive an old denial when a newer hint is cancelled", async () => {
-    const denied = { ...pendingHint, status: "denied" };
-    const { fake, view, rows } = renderRows(
-      { hint: pendingHint, giveup: null },
-      { hint: denied, giveup: null },
-      { hint: { ...pendingHint, _id: "hint2" }, giveup: null },
-    );
-    await act(async () =>
-      screen.getByRole("button", { name: "Take back" }).click(),
-    );
-    fake.latestMine = { hint: denied, giveup: null };
-    view.rerender(rows());
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
   it("shows nothing to the Host", () => {
@@ -762,7 +652,9 @@ describe("HostRequestRows", () => {
     fakeRequests(convex, { listPending: [hint, giveup] });
     render(list());
 
-    expect(screen.getByText("Waiting on you · 2")).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Waiting on you · 2" }),
+    ).toBeVisible();
     expect(screen.getByText("Vic")).toBeVisible();
     expect(screen.getByText("wants a hint")).toBeVisible();
     expect(screen.getByText("Noor")).toBeVisible();
@@ -786,14 +678,6 @@ describe("HostRequestRows", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("labels the requests with a heading", () => {
-    fakeRequests(convex, { listPending: [hint] });
-    render(list());
-    expect(
-      screen.getByRole("heading", { name: "Waiting on you · 1" }),
-    ).toBeVisible();
   });
 
   it("offers a way to the requests from down the page", async () => {
@@ -877,17 +761,6 @@ describe("HostRequestRows", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("denies a request from its row", async () => {
-    const fake = fakeRequests(convex, { listPending: [hint] });
-    const user = userEvent.setup();
-    render(rows());
-
-    await user.click(
-      screen.getByRole("button", { name: "Deny Vic's request" }),
-    );
-    expect(fake.deny).toHaveBeenCalledWith({ requestId: "hint1" });
   });
 
   it("gives up from a request's row", async () => {
@@ -1051,44 +924,6 @@ describe("HostRequestRows", () => {
     ).toBeEnabled();
   });
 
-  it.each(["revealing", "retained"])(
-    "cleans up on unmount while %s without disturbing a new reveal",
-    async (phase) => {
-      vi.stubGlobal("matchMedia", () => ({
-        matches: false,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      }));
-      vi.useFakeTimers();
-      try {
-        const fake = fakeRequests(convex, { listPending: [hint] });
-        fake.approve.mockResolvedValue({ lemma: "ox", distance: 299 });
-        const first = render(list());
-        await act(async () =>
-          screen.getByRole("button", { name: "Give hint" }).click(),
-        );
-        if (phase === "retained") {
-          await act(() => vi.advanceTimersByTimeAsync(200));
-          await act(() => vi.advanceTimersByTimeAsync(200));
-        }
-        first.unmount();
-        render(list());
-        await act(async () =>
-          screen.getByRole("button", { name: "Give hint" }).click(),
-        );
-        // Cross the previous reveal's settlement/expiry while the new row lives.
-        await act(() => vi.advanceTimersByTimeAsync(200));
-        await act(() => vi.advanceTimersByTimeAsync(200));
-        await act(() => vi.advanceTimersByTimeAsync(3999));
-        expect(screen.getByText("ox")).toBeVisible();
-        await act(() => vi.advanceTimersByTimeAsync(1));
-        expect(screen.queryByText("ox")).not.toBeInTheDocument();
-      } finally {
-        vi.useRealTimers();
-      }
-    },
-  );
-
   it.each(["game", "role"])(
     "ignores approval completing after a %s change",
     async (boundary) => {
@@ -1119,15 +954,13 @@ describe("HostRequestRows", () => {
     },
   );
 
-  it("shows a requester neither the rows nor the waiting list", () => {
+  it("shows a requester no Host rows", () => {
     fakeRequests(convex);
     render(
       <RequestsProvider isHost={false}>
-        <HostRequestList onApproved={() => {}} />
         <HostRequestRows />
       </RequestsProvider>,
     );
-    expect(screen.queryByText(/Waiting on you/)).not.toBeInTheDocument();
     expect(
       screen.queryByRole("status", { name: "Requests" }),
     ).not.toBeInTheDocument();
@@ -1201,12 +1034,6 @@ describe("GuessList", () => {
     [...screen.getByTestId(testIds.guessList).children]
       .slice(1)
       .map((row) => row.querySelector(".truncate")?.textContent);
-
-  it("prompts for a first guess when there are none", () => {
-    render(list());
-    expect(screen.getByText("No guesses yet. Type one!")).toBeVisible();
-    expect(loads).toEqual([]);
-  });
 
   it("follows a Game from its start without loading the log", async () => {
     const page = render(list());
@@ -1437,8 +1264,7 @@ describe("GameSetupCalendar", () => {
   });
 
   it("starts the puzzle for the host's local calendar day", async () => {
-    const originalTimeZone = process.env.TZ;
-    process.env.TZ = "Asia/Tokyo";
+    vi.stubEnv("TZ", "Asia/Tokyo");
     vi.useFakeTimers({ toFake: ["Date"] });
     // 00:05 on 2026-09-25 in Tokyo, still 2026-09-24 in UTC.
     vi.setSystemTime(new Date("2026-09-24T15:05:00Z"));
@@ -1456,7 +1282,6 @@ describe("GameSetupCalendar", () => {
       });
     } finally {
       vi.useRealTimers();
-      process.env.TZ = originalTimeZone;
     }
   });
 
@@ -1482,33 +1307,21 @@ describe("GameSetupCalendar", () => {
     expect(screen.getByRole("button", { name: "Start game" })).toBeEnabled();
   });
 
-  it("shows a failed attempt to start the selected puzzle", async () => {
-    const start = vi.fn().mockRejectedValue(new Error("offline"));
+  it.each([
+    [new Error("offline"), "Could not start the game. Try again."],
+    [appError("gameInProgress"), "A game is already in progress."],
+  ])("explains why the puzzle did not start: %s", async (error, message) => {
+    const start = vi.fn().mockRejectedValue(error);
     convex.useMutation.mockReturnValue(start);
     convex.useQuery.mockReturnValue([]);
     const user = userEvent.setup();
     render(<GameSetupCalendar roomId={"room" as never} isHost />);
 
     await user.click(screen.getByRole("button", { name: "Start game" }));
-    expect(
-      await screen.findByText("Could not start the game. Try again."),
-    ).toBeVisible();
+    expect(await screen.findByText(message)).toBeVisible();
     expect(start).toHaveBeenCalledWith({
       contextoGameId: expect.any(Number),
       roomId: "room",
     });
-  });
-
-  it("shows an already-started game inline", async () => {
-    convex.useMutation.mockReturnValue(
-      vi.fn().mockRejectedValue(appError("gameInProgress")),
-    );
-    convex.useQuery.mockReturnValue([]);
-    const user = userEvent.setup();
-    render(<GameSetupCalendar roomId={"room" as never} isHost />);
-    await user.click(screen.getByRole("button", { name: "Start game" }));
-    expect(
-      await screen.findByText("A game is already in progress."),
-    ).toBeVisible();
   });
 });

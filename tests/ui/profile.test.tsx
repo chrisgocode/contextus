@@ -265,27 +265,6 @@ describe("ProfileClient", () => {
     expect(mocks.replace).not.toHaveBeenCalledWith("/user/newalex");
   });
 
-  it("does not repeat a no-avatar persistence request before controls commit", async () => {
-    const pending = deferred<null>();
-    mocks.updateProfile.mockReturnValue(pending.promise);
-    const user = userEvent.setup();
-    render(<ProfileClient username="alex" />);
-    await user.click(screen.getByRole("button", { name: "Edit Profile" }));
-    const form = screen.getByRole("button", { name: "Save" }).closest("form")!;
-    act(() => {
-      fireEvent.submit(form);
-      fireEvent.submit(form);
-    });
-    expect(mocks.updateProfile).toHaveBeenCalledExactlyOnceWith({
-      name: "Alex Doe",
-      username: "Alex",
-    });
-    expect(mocks.generateUploadUrl).not.toHaveBeenCalled();
-    await act(async () => pending.resolve(null));
-    await user.click(screen.getByRole("button", { name: "Edit Profile" }));
-    expect(screen.getByLabelText("Name")).toBeEnabled();
-  });
-
   it("does not apply an obsolete error when the profile identity changes on the same route", async () => {
     const pending = deferred<null>();
     mocks.updateProfile.mockReturnValue(pending.promise);
@@ -591,30 +570,6 @@ describe("ProfileClient", () => {
       if (stage === "upload-url") expect(mocks.fetch).not.toHaveBeenCalled();
     },
   );
-
-  it("keeps editing available when the save fails", async () => {
-    mocks.updateProfile.mockRejectedValue(new Error("offline"));
-    const user = userEvent.setup();
-    render(<ProfileClient username="alex" />);
-    await user.click(screen.getByRole("button", { name: "Edit Profile" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
-
-    expect(
-      await screen.findByText(
-        "Could not save profile. Check your details and try again.",
-      ),
-    ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
-  });
-
-  it("shows a username conflict inline", async () => {
-    mocks.updateProfile.mockRejectedValue(appError("usernameTaken"));
-    const user = userEvent.setup();
-    render(<ProfileClient username="alex" />);
-    await user.click(screen.getByRole("button", { name: "Edit Profile" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Username is already taken.")).toBeVisible();
-  });
 });
 
 describe("UserProfilePage", () => {

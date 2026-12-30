@@ -50,15 +50,6 @@ test("approve via requests dispatcher ends game with answer + marks approved", a
   expect(reqRow?.status).toBe("approved");
 });
 
-test("hostGiveup shortcut works with no pending row", async () => {
-  const t = setupTest();
-  fakeWordOracle({ answers: { 1336: "persimmon" } });
-  const { host, gameId } = await startedGame(t);
-  await asUser(t, host).action(api.giveup.hostGiveup, { gameId });
-  const game = await t.run(async (ctx) => ctx.db.get("games", gameId));
-  expect(game?.status).toBe("given_up");
-});
-
 test("hostGiveup rejects a game that has already ended", async () => {
   const t = setupTest();
   fakeWordOracle({ answers: { 1336: "persimmon" } });

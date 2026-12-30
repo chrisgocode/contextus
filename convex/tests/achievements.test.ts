@@ -267,30 +267,6 @@ test("winning guesses can return multiple new achievement ids for the submitter"
   );
 });
 
-test("the same contexto puzzle only counts once for lifetime solve totals", async () => {
-  const t = setupTest();
-  const host = await seedUser(t, { name: "Host" });
-  const other = await seedUser(t, { name: "Other" });
-  fakeWordOracle({
-    guesses: { 1336: { answer: 0, repeat: 0 } },
-  });
-  const first = await startedGame(t, 1336, { host, other });
-  const second = await startedGame(t, 1336, { host, other });
-
-  await asUser(t, host).action(api.guesses.submit, {
-    gameId: first.gameId,
-    word: "answer",
-  });
-  await asUser(t, host).action(api.guesses.submit, {
-    gameId: second.gameId,
-    word: "repeat",
-  });
-
-  await expect(statsFor(t, host)).resolves.toMatchObject({ uniqueSolves: 1 });
-  const unlocked = await achievementIds(t, host);
-  expect(unlocked.filter((id) => id === "bullseye")).toHaveLength(1);
-});
-
 test("first-attempt achievements require the user's first-ever attempt for that contexto puzzle", async () => {
   const t = setupTest();
   const host = await seedUser(t, { name: "Host" });

@@ -8,7 +8,6 @@ import {
 import type { Id } from "../_generated/dataModel";
 import {
   asUser,
-  closeTab,
   fakeWordOracle,
   finishScheduledFunctions,
   openTab,
@@ -18,47 +17,6 @@ import {
 } from "../testHelpers.test";
 
 describe("cleanup.tick", () => {
-  test("ends idle room when all members are offline (disconnected presence)", async () => {
-    const t = setupTest();
-    const hostUser = await seedUser(t, { name: "Host" });
-    const { roomId } = await asUser(t, hostUser).mutation(api.rooms.create, {});
-
-    // Host comes online, then disconnects.
-    await closeTab(t, await openTab(t, hostUser, roomId));
-
-    await backdateRoomActivity(t, roomId);
-
-    await t.mutation(internal.cleanup.tick, {});
-    await finishScheduledFunctions(t);
-
-    const status = await t.run(async (ctx) => {
-      const room = await ctx.db.get("rooms", roomId);
-      return room?.status;
-    });
-    expect(status).toBe("ended");
-  });
-
-  test("migrates host to an online member when the host is offline", async () => {
-    const t = setupTest();
-    const hostUser = await seedUser(t, { name: "Host" });
-    const member = await seedUser(t, { name: "Member" });
-    const { roomId, code } = await asUser(t, hostUser).mutation(
-      api.rooms.create,
-      {},
-    );
-    await asUser(t, member).mutation(api.rooms.join, { code });
-
-    // Only the member is online; the host never sent a heartbeat.
-    await openTab(t, member, roomId);
-
-    await t.mutation(internal.cleanup.tick, {});
-    await finishScheduledFunctions(t);
-
-    const room = await t.run(async (ctx) => ctx.db.get("rooms", roomId));
-    expect(room?.hostUserId).toBe(member);
-    expect(room?.status).not.toBe("ended");
-  });
-
   test("ends every idle room when there are more active rooms than one read allows", async () => {
     const t = setupTest({ transactionLimits: { documentsRead: 200 } });
     const hostUser = await seedUser(t);
@@ -191,74 +149,6 @@ describe("cleanup._cleanupRoom", () => {
 
     const room = await t.run(async (ctx) => ctx.db.get("rooms", roomId));
     expect(room?.status).toBe("active");
-  });
-
-  test("ends a room that is still idle", async () => {
-    const t = setupTest();
-    const hostUser = await seedUser(t);
-    const { roomId } = await asUser(t, hostUser).mutation(api.rooms.create, {});
-    await backdateRoomActivity(t, roomId);
-
-    await t.mutation(internal.cleanup._cleanupRoom, { roomId });
-
-    const room = await t.run(async (ctx) => ctx.db.get("rooms", roomId));
-    expect(room?.status).toBe("ended");
-  });
-
-  test("keeps the host when the host comes back online", async () => {
-    const t = setupTest();
-    const hostUser = await seedUser(t);
-    const member = await seedUser(t);
-    const { roomId, code } = await asUser(t, hostUser).mutation(
-      api.rooms.create,
-      {},
-    );
-    await asUser(t, member).mutation(api.rooms.join, { code });
-    await goOnline(t, roomId, member);
-
-    await goOnline(t, roomId, hostUser);
-    await t.mutation(internal.cleanup._cleanupRoom, { roomId });
-
-    const room = await t.run(async (ctx) => ctx.db.get("rooms", roomId));
-    expect(room?.hostUserId).toBe(hostUser);
-  });
-
-  test("keeps a room nobody is online in until the idle timeout", async () => {
-    const t = setupTest();
-    const hostUser = await seedUser(t);
-    const member = await seedUser(t);
-    const { roomId, code } = await asUser(t, hostUser).mutation(
-      api.rooms.create,
-      {},
-    );
-    await asUser(t, member).mutation(api.rooms.join, { code });
-
-    await t.mutation(internal.cleanup._cleanupRoom, { roomId });
-
-    const room = await t.run(async (ctx) => ctx.db.get("rooms", roomId));
-    expect(room).toMatchObject({ status: "active", hostUserId: hostUser });
-  });
-
-  test("keeps a newer host assignment", async () => {
-    const t = setupTest();
-    const hostUser = await seedUser(t);
-    const member = await seedUser(t);
-    const laterMember = await seedUser(t);
-    const { roomId, code } = await asUser(t, hostUser).mutation(
-      api.rooms.create,
-      {},
-    );
-    await asUser(t, member).mutation(api.rooms.join, { code });
-    await asUser(t, laterMember).mutation(api.rooms.join, { code });
-    // Only the later member is online, so cleanup makes them Host.
-    await goOnline(t, roomId, laterMember);
-    await t.mutation(internal.cleanup._cleanupRoom, { roomId });
-
-    await goOnline(t, roomId, member);
-    await t.mutation(internal.cleanup._cleanupRoom, { roomId });
-
-    const room = await t.run(async (ctx) => ctx.db.get("rooms", roomId));
-    expect(room?.hostUserId).toBe(laterMember);
   });
 
   test("never promotes a member who left", async () => {

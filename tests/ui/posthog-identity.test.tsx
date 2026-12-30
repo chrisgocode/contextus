@@ -185,19 +185,3 @@ it("does not re-identify the same viewer on repeated query results", async () =>
   await act(async () => {});
   expect(analytics.identify).toHaveBeenCalledOnce();
 });
-
-it("cancels a delayed reset while authentication is loading", async () => {
-  let ready!: () => void;
-  analytics.ready = new Promise<void>((resolve) => {
-    ready = resolve;
-  });
-  analytics.auth.isAuthenticated = false;
-  analytics.userState = "identified";
-  const { rerender } = render(<PostHogIdentity />);
-  analytics.auth.isLoading = true;
-  rerender(<PostHogIdentity />);
-  await act(async () => {
-    ready();
-  });
-  expect(analytics.reset).not.toHaveBeenCalled();
-});

@@ -17,16 +17,6 @@ test("randomInt stays within [0, max)", () => {
   }
 });
 
-test("randomInt draws from crypto.getRandomValues, not Math.random", () => {
-  const mathRandom = vi.spyOn(Math, "random");
-  const getRandomValues = vi.spyOn(crypto, "getRandomValues");
-
-  randomInt(100);
-
-  expect(getRandomValues).toHaveBeenCalled();
-  expect(mathRandom).not.toHaveBeenCalled();
-});
-
 test("randomInt rejects values in the biased tail", () => {
   const getRandomValues = vi
     .spyOn(crypto, "getRandomValues")

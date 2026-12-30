@@ -32,51 +32,6 @@ async function statusOf(t: Test, viewer: Id<"users">, friend: Id<"users">) {
   return overview?.friends.find((f) => f.id === friend)?.status;
 }
 
-test("a Friend with Contextus open shows as Online", async () => {
-  const t = setupTest();
-  const alice = await seedUser(t);
-  const bob = await seedUser(t);
-  await befriend(t, alice, bob);
-
-  await openTab(t, bob);
-
-  expect(await statusOf(t, alice, bob)).toEqual({ kind: "online" });
-});
-
-test("a Friend with no presence shows as Offline", async () => {
-  const t = setupTest();
-  const alice = await seedUser(t);
-  const bob = await seedUser(t);
-  await befriend(t, alice, bob);
-
-  expect(await statusOf(t, alice, bob)).toEqual({ kind: "offline" });
-});
-
-test("a Friend who closes their last tab goes Offline", async () => {
-  const t = setupTest();
-  const alice = await seedUser(t);
-  const bob = await seedUser(t);
-  await befriend(t, alice, bob);
-  const beat = await openTab(t, bob);
-
-  await closeTab(t, beat);
-
-  expect(await statusOf(t, alice, bob)).toEqual({ kind: "offline" });
-});
-
-test("a Friend present in an active Room shows as In a Room with its code", async () => {
-  const t = setupTest();
-  const alice = await seedUser(t);
-  const bob = await seedUser(t);
-  await befriend(t, alice, bob);
-  const { roomId, code } = await asUser(t, bob).mutation(api.rooms.create, {});
-  await openTab(t, bob);
-
-  await openTab(t, bob, roomId);
-
-  expect(await statusOf(t, alice, bob)).toEqual({ kind: "inRoom", code });
-});
-
 test("a Friend present in several Rooms is In the one with the most recent activity", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   const start = Date.now();

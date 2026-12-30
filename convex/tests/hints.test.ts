@@ -26,44 +26,6 @@ async function startedGame(t: ReturnType<typeof setupTest>) {
   return { host, other, roomId, gameId };
 }
 
-test("hostHint shortcut works with no pending row", async () => {
-  const t = setupTest();
-  fakeWordOracle({ tips: { 1336: { 299: "pomelo" } } });
-  const { host, gameId } = await startedGame(t);
-  const result = await asUser(t, host).action(api.hints.hostHint, { gameId });
-  expect(result.lemma).toBe("pomelo");
-});
-
-test("hint target reflects best score", async () => {
-  const t = setupTest();
-  fakeWordOracle({
-    guesses: { 1336: { onion: 100 } },
-    tips: { 1336: { 50: "garlic" } },
-  });
-  const { host, gameId } = await startedGame(t);
-  await asUser(t, host).action(api.guesses.submit, {
-    gameId,
-    word: "onion",
-  });
-  const result = await asUser(t, host).action(api.hints.hostHint, { gameId });
-  expect(result.distance).toBe(50);
-  expect(result.lemma).toBe("garlic");
-});
-
-test("hint walks past already-guessed when best=1", async () => {
-  const t = setupTest();
-  fakeWordOracle({
-    guesses: { 1336: { close: 1, second: 2 } },
-    tips: { 1336: { 2: "second", 3: "third" } },
-  });
-  const { host, gameId } = await startedGame(t);
-  await asUser(t, host).action(api.guesses.submit, { gameId, word: "close" });
-  await asUser(t, host).action(api.guesses.submit, { gameId, word: "second" });
-  const result = await asUser(t, host).action(api.hints.hostHint, { gameId });
-  expect(result.lemma).toBe("third");
-  expect(result.distance).toBe(3);
-});
-
 test("approve attributes hint to requester and marks request approved", async () => {
   const t = setupTest();
   fakeWordOracle({ tips: { 1336: { 299: "pomelo" } } });

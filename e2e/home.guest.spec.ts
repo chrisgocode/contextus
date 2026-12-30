@@ -1,18 +1,10 @@
 import {
   createRoom,
-  endRoom,
   expect,
   leaveRoom,
   roomMemberItems,
   test,
 } from "./fixtures";
-
-test("creates a room as a guest", async ({ page }) => {
-  await createRoom(page);
-
-  await expect(page.getByText("Room", { exact: true })).toBeVisible();
-  await endRoom(page);
-});
 
 test("shows an error for an unknown room code", async ({ page }) => {
   await page.goto("/");

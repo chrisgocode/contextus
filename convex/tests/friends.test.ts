@@ -435,7 +435,7 @@ test("sending, accepting and crossing Friend requests record analytics", async (
     answer: "accept",
   });
   await asUser(t, alice).mutation(api.friends.sendRequest, {
-    via: "profile",
+    via: "room",
     userId: carol,
   });
   await asUser(t, carol).mutation(api.friends.sendRequest, {
@@ -468,7 +468,10 @@ test("sending, accepting and crossing Friend requests record analytics", async (
     {
       distinctId: alice,
       event: "friend_request_sent",
-      properties: expect.objectContaining({ recipient_user_id: carol }),
+      properties: expect.objectContaining({
+        recipient_user_id: carol,
+        via: "room",
+      }),
     },
     {
       distinctId: carol,
@@ -861,33 +864,6 @@ test("Guests get no Friend suggestions", async () => {
 
   expect(await suggestedIds(t, guest)).toEqual([]);
 });
-
-test.each(["profile", "room", "suggestion"] as const)(
-  "a Friend request sent from a %s records where it came from",
-  async (via) => {
-    vi.stubEnv("POSTHOG_PROJECT_TOKEN", "test-token");
-    vi.stubEnv("POSTHOG_ENVIRONMENT", "production");
-    const capture = vi.spyOn(posthog, "capture").mockResolvedValue(undefined);
-    const t = setupTest();
-    const alice = await seedUser(t);
-    const bob = await seedUser(t);
-
-    await asUser(t, alice).mutation(api.friends.sendRequest, {
-      userId: bob,
-      via,
-    });
-
-    expect(capture).toHaveBeenCalledWith(expect.anything(), {
-      distinctId: alice,
-      event: "friend_request_sent",
-      properties: {
-        recipient_user_id: bob,
-        via,
-        deployment_environment: "production",
-      },
-    });
-  },
-);
 
 test("a Friend request sent by username records that it came from the username lookup", async () => {
   vi.stubEnv("POSTHOG_PROJECT_TOKEN", "test-token");

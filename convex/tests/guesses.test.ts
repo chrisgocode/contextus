@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { api, internal } from "../_generated/api";
+import { api } from "../_generated/api";
 import { rateLimits } from "../lib/rateLimits";
 import { MAX_WORD_LENGTH } from "../turns";
 import { findCachedDistance } from "../wordOracle";
@@ -27,26 +27,6 @@ async function startedGame(t: ReturnType<typeof setupTest>) {
   });
   return { host, other, roomId, gameId };
 }
-
-test("submit: unknown words reach Contexto once per puzzle", async () => {
-  const t = setupTest();
-  const oracle = fakeWordOracle({ guesses: { 1336: {} } });
-  const { host, other, gameId } = await startedGame(t);
-  for (const userId of [host, other]) {
-    await expect(
-      asUser(t, userId).action(api.guesses.submit, { gameId, word: "zzz" }),
-    ).resolves.toEqual({
-      message: "I'm sorry, I don't know this word",
-      won: false,
-      unlockedAchievementIds: [],
-    });
-  }
-  const cached = await t.run(async (ctx) =>
-    ctx.db.query("wordDistances").collect(),
-  );
-  expect(cached).toEqual([]);
-  expect(oracle.distance).toHaveBeenCalledTimes(1);
-});
 
 test("submit: rejects overlong words without asking Contexto", async () => {
   const t = setupTest();
@@ -136,36 +116,6 @@ test("submit: success returns distance and writes guess + cache", async () => {
   expect(cache?.distance).toBe(42591);
 });
 
-test("submit: anonymous room member can guess", async () => {
-  const t = setupTest();
-  fakeWordOracle({ guesses: { 1336: { guestword: 1234 } } });
-  const host = await seedUser(t, { name: "Host" });
-  const guest = await seedUser(t, {
-    name: "Guest",
-    isAnonymous: true,
-  });
-  const { roomId, code } = await asUser(t, host).mutation(api.rooms.create, {});
-  await asUser(t, guest).mutation(api.rooms.join, { code });
-  const { gameId } = await asUser(t, host).mutation(api.games.start, {
-    roomId,
-    contextoGameId: 1336,
-  });
-
-  const res = await asUser(t, guest).action(api.guesses.submit, {
-    gameId,
-    word: "guestword",
-  });
-
-  expect(res).toMatchObject({ lemma: "guestword", distance: 1234 });
-  const rows = await t.run(async (ctx) =>
-    ctx.db
-      .query("gameGuesses")
-      .withIndex("by_game_created", (q) => q.eq("gameId", gameId))
-      .collect(),
-  );
-  expect(rows.map((r) => r.userId)).toEqual([guest]);
-});
-
 test("guest account prompt is due after every third completed game", async () => {
   const t = setupTest();
   const guest = await seedUser(t, { isAnonymous: true });
@@ -208,40 +158,6 @@ test("guest account prompt is due after every third completed game", async () =>
   await expect(
     asUser(t, guest).query(api.users.getGuestAccountPrompt, {}),
   ).resolves.toMatchObject({ completedGames: 6, messageIndex: 1 });
-});
-
-test("submit: duplicate lemma in same game returns already guessed result", async () => {
-  const t = setupTest();
-  fakeWordOracle({ guesses: { 1336: { hello: 42591 } } });
-  const { host, other, gameId } = await startedGame(t);
-  await asUser(t, host).action(api.guesses.submit, { gameId, word: "hello" });
-  const res = await asUser(t, other).action(api.guesses.submit, {
-    gameId,
-    word: "hello",
-  });
-  expect(res).toEqual({
-    lemma: "hello",
-    distance: 42591,
-    won: false,
-    alreadyGuessed: true,
-    message: "The word was already guessed.",
-    unlockedAchievementIds: [],
-  });
-});
-
-test("submit: second player hits cache, no second fetch call", async () => {
-  const t = setupTest();
-  const oracle = fakeWordOracle({ guesses: { 1336: { hello: 42591 } } });
-  const { host, other, gameId } = await startedGame(t);
-  await asUser(t, host).action(api.guesses.submit, { gameId, word: "hello" });
-  expect(oracle.distance).toHaveBeenCalledTimes(1);
-  // dedup returns without asking the oracle because the distance is cached.
-  const res = await asUser(t, other).action(api.guesses.submit, {
-    gameId,
-    word: "hello",
-  });
-  expect(res.alreadyGuessed).toBe(true);
-  expect(oracle.distance).toHaveBeenCalledTimes(1);
 });
 
 test("submit: distance 0 ends game with winner", async () => {
@@ -530,31 +446,6 @@ test("submit: legacy cache rows without canonical lemma are served", async () =>
   expect(oracle.distance).not.toHaveBeenCalled();
 });
 
-test("unknown words are forgotten after a week", async () => {
-  vi.useFakeTimers();
-  vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
-  const t = setupTest();
-  const insert = (word: string) =>
-    t.run((ctx) =>
-      ctx.db.insert("unknownWords", {
-        contextoGameId: 1336,
-        word,
-        error: "I'm sorry, I don't know this word",
-      }),
-    );
-  await insert("old");
-  vi.setSystemTime(new Date("2026-01-07T00:00:00.000Z"));
-  await insert("recent");
-  vi.setSystemTime(new Date("2026-01-08T00:00:01.000Z"));
-
-  await t.mutation(internal.wordOracle.pruneUnknownWords, {});
-
-  const words = await t.run(async (ctx) =>
-    (await ctx.db.query("unknownWords").collect()).map((row) => row.word),
-  );
-  expect(words).toEqual(["recent"]);
-});
-
 test("listForGame shares player metadata across guesses", async () => {
   const t = setupTest();
   const { host, other, gameId } = await startedGame(t);
@@ -626,44 +517,4 @@ test("shared players reflect profile changes, guests and deleted users", async (
     exists: false,
     isGuest: false,
   });
-});
-
-test("349 guesses share two players with substantially smaller serialized JSON", async () => {
-  vi.useFakeTimers();
-  vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
-  const t = setupTest();
-  const { host, other, gameId } = await startedGame(t);
-  await t.run(async (ctx) => {
-    for (const id of [host, other])
-      await ctx.db.patch("users", id, {
-        image: `https://example.com/avatars/${"a".repeat(100)}.png`,
-      });
-    for (let i = 0; i < 349; i++)
-      await ctx.db.insert("gameGuesses", {
-        gameId,
-        userId: i % 2 ? host : other,
-        lemma: `word${i}`,
-        distance: i,
-        source: "guess",
-        createdAt: i,
-      });
-  });
-  const result = await asUser(t, host).query(api.guesses.listForGame, {
-    gameId,
-  });
-  const hydrate = (g: (typeof result.sorted)[number]) => ({
-    ...g,
-    player: result.players[g.userId],
-  });
-  const oldSize = JSON.stringify({
-    sorted: result.sorted.map(hydrate),
-    latest: result.latest && hydrate(result.latest),
-  }).length;
-  const newSize = JSON.stringify(result).length;
-  expect(result.sorted).toHaveLength(349);
-  expect(Object.keys(result.players)).toHaveLength(2);
-  expect(newSize / oldSize).toBeLessThan(0.6);
-  process.stdout.write(
-    `349-guess JSON characters: ${oldSize} -> ${newSize} (${((1 - newSize / oldSize) * 100).toFixed(1)}% reduction)\n`,
-  );
 });

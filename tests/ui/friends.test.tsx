@@ -274,26 +274,6 @@ describe("FriendsPanel", () => {
     expect(mocks.cancelRequest).toHaveBeenCalledWith({ userId: "erin" });
   });
 
-  it("re-enables its buttons after a failed answer so you can retry", async () => {
-    mocks.useQuery.mockReturnValue(
-      overview({ incoming: [player("carol", "Carol")] }),
-    );
-    mocks.answerRequest
-      .mockRejectedValueOnce(appError("friendLimit"))
-      .mockResolvedValueOnce(null);
-    const { user, panel } = await openPanel();
-    const accept = within(panel).getByRole("button", { name: "Accept" });
-
-    await user.click(accept);
-    await waitFor(() => expect(accept).toBeEnabled());
-    expect(toast.error).toHaveBeenCalledWith(
-      "You have reached the maximum number of friends.",
-    );
-    await user.click(accept);
-
-    expect(mocks.answerRequest).toHaveBeenCalledTimes(2);
-  });
-
   it("shows each Friend's status, with Join for a Friend In a Room", async () => {
     mocks.useQuery.mockReturnValue(
       overview({
@@ -376,6 +356,9 @@ describe("FriendsPanel", () => {
     expect(mocks.cancelRequest).not.toHaveBeenCalled();
     await act(async () => pending.reject(appError("friendLimit")));
     expect(accept).toBeEnabled();
+    expect(toast.error).toHaveBeenCalledWith(
+      "You have reached the maximum number of friends.",
+    );
     await user.click(accept);
     expect(mocks.answerRequest).toHaveBeenCalledTimes(2);
   });
@@ -398,6 +381,9 @@ describe("FriendsPanel", () => {
     await act(async () => pending.reject(new Error("offline")));
     expect(online).toBeChecked();
     expect(offline).toBeEnabled();
+    expect(
+      within(panel).getByRole("region", { name: "Your status" }),
+    ).toHaveTextContent("Friends see you online.");
   });
 
   it("prevents duplicate form submits and keeps an error usable", async () => {
@@ -418,6 +404,7 @@ describe("FriendsPanel", () => {
     expect(within(panel).getByRole("alert")).toHaveTextContent(
       "No player has that username.",
     );
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("shows your own status last and switches Appear offline", async () => {
@@ -447,22 +434,6 @@ describe("FriendsPanel", () => {
     await waitFor(() => expect(online).toBeEnabled());
   });
 
-  it("puts the choice back when saving Appear offline fails", async () => {
-    mocks.useQuery.mockReturnValue(overview());
-    mocks.setAppearOffline.mockRejectedValue(new Error("timed out"));
-    const { user, panel } = await openPanel();
-    const yours = within(panel).getByRole("region", { name: "Your status" });
-    const online = within(yours).getByRole("radio", { name: "Online" });
-
-    await user.click(
-      within(yours).getByRole("radio", { name: "Appear offline" }),
-    );
-
-    await waitFor(() => expect(online).toBeEnabled());
-    expect(online).toBeChecked();
-    expect(yours).toHaveTextContent("Friends see you online.");
-  });
-
   it("sends a Friend request by username and says when it's sent", async () => {
     mocks.useQuery.mockReturnValue(overview());
     mocks.sendRequestByUsername.mockResolvedValue({ status: "requested" });
@@ -479,21 +450,6 @@ describe("FriendsPanel", () => {
       "Friend request sent.",
     );
     expect(username).toHaveValue("");
-  });
-
-  it("shows an unknown username inline, keeping what was typed", async () => {
-    mocks.useQuery.mockReturnValue(overview());
-    mocks.sendRequestByUsername.mockRejectedValue(appError("userNotFound"));
-    const { user, panel } = await openPanel();
-    const username = within(panel).getByRole("textbox", { name: "Username" });
-
-    await user.type(username, "nobody{Enter}");
-
-    expect(await within(panel).findByRole("alert")).toHaveTextContent(
-      "No player has that username.",
-    );
-    expect(username).toHaveValue("nobody");
-    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("unfriends from a Friend's menu", async () => {

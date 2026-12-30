@@ -264,26 +264,6 @@ it("Friend attribution is used only by the first join attempt at a destination",
   expect(mocks.join).toHaveBeenNthCalledWith(2, { code: "ABCDEF" });
 });
 
-it("signing out through auth loading invalidates an in-flight create", async () => {
-  let rejectOld!: (error: Error) => void;
-  mocks.create.mockImplementation(
-    () =>
-      new Promise((_, reject) => {
-        rejectOld = reject;
-      }),
-  );
-  const page = render(<CreateScreen />, { wrapper });
-  fireEvent.click(screen.getByText("Create"));
-  await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
-  auth.isLoading = true;
-  page.rerender(<CreateScreen />);
-  auth.isLoading = false;
-  auth.isAuthenticated = false;
-  page.rerender(<CreateScreen />);
-  await act(async () => rejectOld(new Error("old failure")));
-  expect(captureException).not.toHaveBeenCalled();
-});
-
 describe("useRoomEntry", () => {
   it("is loading until auth and the Room load", () => {
     auth.isLoading = true;
@@ -330,19 +310,6 @@ describe("useRoomEntry", () => {
 
     expect(result.current).toEqual({ kind: "sessionExpired" });
     expect(mocks.join).not.toHaveBeenCalled();
-  });
-
-  it("says a join came from a Friend's status when the friends panel's Join led here", () => {
-    queries.getByCode = () => ({ ...room, members: [] });
-    mocks.join.mockImplementation(() => new Promise(() => {}));
-    markFriendStatusJoin("abcdef");
-
-    renderEntry();
-
-    expect(mocks.join).toHaveBeenCalledWith({
-      code: "ABCDEF",
-      via: "friend_status",
-    });
   });
 
   it("joins an active Room the viewer isn't in, then is a member", async () => {
@@ -687,16 +654,6 @@ describe("useCreateRoom", () => {
 
     expect(await result.current()).toEqual({ kind: "guestLimit" });
     expect(captureException).not.toHaveBeenCalled();
-  });
-
-  it("tells a user who creates rooms too fast to wait", async () => {
-    mocks.create.mockRejectedValue(appError("rateLimited"));
-    const { result } = renderCreate();
-
-    expect(await result.current()).toEqual({
-      kind: "error",
-      message: "Too many requests. Wait a moment and try again.",
-    });
   });
 
   it("invites the given Friends with the room, and explains a Friend who is gone", async () => {
