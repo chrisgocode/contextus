@@ -17,6 +17,14 @@ type Invite = FunctionReturnType<typeof api.friends.openInvites>[number];
 // showed. Kept outside the component, which unmounts on pages outside the app.
 const dismissedDeadlines = new Map<string, number>();
 
+function rememberDismissal(id: string, deadline: number) {
+  const now = Date.now();
+  for (const [other, expiresAt] of dismissedDeadlines) {
+    if (expiresAt <= now) dismissedDeadlines.delete(other);
+  }
+  dismissedDeadlines.set(id, deadline);
+}
+
 const toastId = (invite: Pick<Invite, "_id">) => `invite-${invite._id}`;
 
 // A corner toast for each open Invite, on every page. Dismissing one only
@@ -80,7 +88,7 @@ export function InviteToasts() {
       const dismiss = (kind: "dismissed" | "expired") => {
         if (!current()) return;
         version.kind = kind;
-        if (kind === "dismissed") dismissedDeadlines.set(id, version.deadline);
+        if (kind === "dismissed") rememberDismissal(id, version.deadline);
         lazyToast((toast) => {
           if (entries.get(id) === version) toast.dismiss(id);
         });
@@ -120,7 +128,7 @@ export function InviteToasts() {
               onDismiss: () => {
                 if (!current()) return;
                 version.kind = "dismissed";
-                dismissedDeadlines.set(id, version.deadline);
+                rememberDismissal(id, version.deadline);
               },
               onAutoClose: () => {
                 if (current()) version.kind = "expired";
