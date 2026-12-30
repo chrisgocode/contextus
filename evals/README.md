@@ -63,13 +63,13 @@ Counts come from 91 agent sessions on this repo from May to December 2026, 163 p
 
 `pr-ui-heading`, `convex-room-notes`, `review-bot`, `next-credits` and `update-branch-conflict` are holdouts.
 
-These were just as common, but passed 4 of 4 runs on the baseline, so they have no case. If one comes back, add it:
+These came up in the history too, but didn't fail on the baseline, so they have no case. All passed 4 of 4 runs except the last. If one comes back, add it:
 
 - Leaving the old value in the docs and help text after changing a limit.
 - Tests that still pass when the code is broken (18 review findings).
 - A new server error that the client doesn't expect, so players see a generic message and Sentry gets a report.
 - Skipping sections of the PR template (151 of 163 PRs).
-- Running checks before `bun install` in a new worktree (44 of 91 sessions). Runs now notice and install.
+- Running checks before `bun install` in a new worktree (44 of 91 sessions). It passed 2 of 4 runs, under a check that also failed runs for looking inside `node_modules`. The runs notice and install.
 
 The PR cases can't take screenshots. They check that the description accounts for all four pictures, not that the pictures exist.
 
