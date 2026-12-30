@@ -99,6 +99,7 @@ Convex bills every byte a function reads, so nothing on the guess path may read 
 
 - Each `gameGuesses` row carries running `totals` (count, best distance, colors), so the newest row answers any question about the game so far. A finished game keeps a copy in `games.totals`.
 - Browsers subscribe to `guesses.latest`, which returns only the newest row, and append it to the log they already hold. `guesses.since` loads the log on arrival and fills any gap. `useGuessLog` (`app/(app)/r/[code]/_components/guess-log.ts`) does this.
+- A word that is already a lemma in that log is answered in the browser (`loggedLemma`), so the server never sees it and records no event for it.
 - Rows are append-only while a game is played. The exception is a guest merge, which rewrites who guessed and bumps `games.logRevision` so browsers load the log again.
 - `guesses.latest` doesn't check membership. Its result is then the same for everyone in the room, so Convex runs it once per guess instead of once per player.
 

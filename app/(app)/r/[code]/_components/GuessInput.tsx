@@ -10,6 +10,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { runMutation } from "@/lib/report-error";
 import { lazyToast } from "@/lib/toast";
+import { loggedLemma } from "./guess-log";
 
 // Unsent guesses live in sessionStorage so a reload (e.g. from the new-version
 // toast) doesn't throw away what the player was typing.
@@ -33,6 +34,13 @@ function loadDraft(gameId: Id<"games">) {
     return "";
   }
 }
+
+const ALREADY_GUESSED = {
+  alreadyGuessed: true,
+  won: false,
+  message: undefined,
+  unlockedAchievementIds: [],
+} as const;
 
 type GuessInputProps = {
   gameId: Id<"games">;
@@ -100,11 +108,20 @@ function GameGuessInput({
           onDuplicate(null);
           setState({ phase: "submitting", word });
           try {
-            const result = await runMutation(() => submit({ gameId, word }), {
-              context: "guess.submit",
-              fallback: "Could not submit guess. Try again.",
-              showToast: false,
-            });
+            const result = await runMutation(
+              async () => {
+                // What the server would answer, without the round trip.
+                const lemma = loggedLemma(gameId, word);
+                return lemma === null
+                  ? await submit({ gameId, word })
+                  : { ...ALREADY_GUESSED, lemma };
+              },
+              {
+                context: "guess.submit",
+                fallback: "Could not submit guess. Try again.",
+                showToast: false,
+              },
+            );
             // Durable unlocks belong to the Room queue outside this form. A
             // winning turn or a role change may already have unmounted it.
             if (

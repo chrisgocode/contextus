@@ -61,6 +61,25 @@ function newestCreatedAt(log: GuessLog): number {
   return newest;
 }
 
+// The log on screen, kept here so the guess input can read it on submit without
+// rendering again on every Guess.
+let shownLog: GuessLog | undefined;
+
+/**
+ * The lemma of `word` if the log on screen shows it was already guessed. Rows
+ * never leave a Game's log, so a match holds even in an outdated copy. Null
+ * only means the server has to answer: "dogs" doesn't match a logged "dog".
+ */
+export function loggedLemma(gameId: Id<"games">, word: string): string | null {
+  if (shownLog?.gameId !== gameId) return null;
+  // As `performGuess` reads the word.
+  const input = word.trim().toLowerCase();
+  for (const { lemma } of shownLog.entries.values()) {
+    if (lemma === input) return lemma;
+  }
+  return null;
+}
+
 /**
  * The Game's guess log and everyone in it, or undefined until the first load.
  * `members` names the authors of rows as they arrive.
@@ -79,6 +98,13 @@ export function useGuessLog(
   if (latest && !outdated && isNextEntry(log, latest)) {
     setLog(extendLog(log, [latest], members));
   }
+
+  useEffect(() => {
+    shownLog = log;
+    return () => {
+      shownLog = undefined;
+    };
+  }, [log]);
 
   const missing =
     latest != null &&
