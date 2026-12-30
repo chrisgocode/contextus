@@ -28,7 +28,8 @@ describe("cleanup.tick", () => {
 
     await backdateRoomActivity(t, roomId);
 
-    await t.action(internal.cleanup.tick, {});
+    await t.mutation(internal.cleanup.tick, {});
+    await finishScheduledFunctions(t);
 
     const status = await t.run(async (ctx) => {
       const room = await ctx.db.get("rooms", roomId);
@@ -50,7 +51,8 @@ describe("cleanup.tick", () => {
     // Only the member is online; the host never sent a heartbeat.
     await openTab(t, member, roomId);
 
-    await t.action(internal.cleanup.tick, {});
+    await t.mutation(internal.cleanup.tick, {});
+    await finishScheduledFunctions(t);
 
     const room = await t.run(async (ctx) => ctx.db.get("rooms", roomId));
     expect(room?.hostUserId).toBe(member);
@@ -67,7 +69,7 @@ describe("cleanup.tick", () => {
       );
     }
 
-    await t.action(internal.cleanup.tick, {});
+    await t.mutation(internal.cleanup.tick, {});
     await finishScheduledFunctions(t);
 
     const active = await t.run(async (ctx) =>
@@ -77,6 +79,54 @@ describe("cleanup.tick", () => {
         .take(1),
     );
     expect(active).toEqual([]);
+  });
+
+  test("schedules nothing for a room whose host is online", async () => {
+    const t = setupTest();
+    const hostUser = await seedUser(t);
+    const { roomId } = await asUser(t, hostUser).mutation(api.rooms.create, {});
+    await openTab(t, hostUser, roomId);
+    const scheduled = () =>
+      t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    const before = await scheduled();
+
+    await t.mutation(internal.cleanup.tick, {});
+
+    expect(await scheduled()).toEqual(before);
+  });
+
+  test("a room that fails to settle stops neither the others nor the next page", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const t = setupTest();
+    const hostUser = await seedUser(t);
+    const idleAt = Date.now() - IDLE_TIMEOUT_MS - 1000;
+    const roomIds: Id<"rooms">[] = [];
+    // More than one page of 50.
+    for (let i = 0; i < 60; i++) {
+      roomIds.push(
+        await t.run((ctx) =>
+          openRoom(ctx, { code: `FAIL${i}`, hostUserId: hostUser }, idleAt),
+        ),
+      );
+    }
+    // A second activity row makes the first room's cleanup throw.
+    await t.run((ctx) =>
+      ctx.db.insert("roomActivity", {
+        roomId: roomIds[0],
+        lastActivityAt: idleAt,
+      }),
+    );
+
+    await t.mutation(internal.cleanup.tick, {});
+    await finishScheduledFunctions(t);
+
+    const active = await t.run((ctx) =>
+      ctx.db
+        .query("rooms")
+        .withIndex("by_status", (q) => q.eq("status", "active"))
+        .collect(),
+    );
+    expect(active.map((room) => room._id)).toEqual([roomIds[0]]);
   });
 });
 
@@ -519,7 +569,8 @@ test("cleanup withdraws the new Host's pending requests when it moves the Host",
   });
   await openTab(t, member, roomId);
 
-  await t.action(internal.cleanup.tick, {});
+  await t.mutation(internal.cleanup.tick, {});
+  await finishScheduledFunctions(t);
 
   const room = await t.run(async (ctx) => ctx.db.get("rooms", roomId));
   expect(room?.hostUserId).toBe(member);

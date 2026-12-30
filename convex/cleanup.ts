@@ -1,11 +1,6 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
-import {
-  internalAction,
-  internalMutation,
-  internalQuery,
-} from "./_generated/server";
+import { internalMutation } from "./_generated/server";
 import { expireGuest } from "./lib/accountLifecycle";
 import { isOnlineIn } from "./lib/presence";
 import { depart } from "./lib/roomMembership";
@@ -13,28 +8,6 @@ import { depart } from "./lib/roomMembership";
 export const GUEST_CLEANUP_ROW_BUDGET = 100;
 
 const ROOM_CLEANUP_PAGE_SIZE = 50;
-
-// The active Rooms on one page whose Host is offline. The rest have nothing to
-// settle, and leaving them out here spares each a transaction per pass.
-export const _listUnattendedRoomIds = internalQuery({
-  args: { cursor: v.union(v.string(), v.null()) },
-  handler: async (ctx, { cursor }) => {
-    const result = await ctx.db
-      .query("rooms")
-      .withIndex("by_status", (q) => q.eq("status", "active"))
-      .paginate({ cursor, numItems: ROOM_CLEANUP_PAGE_SIZE });
-    const attended = await Promise.all(
-      result.page.map((room) => isOnlineIn(ctx, room._id, room.hostUserId)),
-    );
-    return {
-      roomIds: result.page
-        .filter((_, index) => !attended[index])
-        .map((room) => room._id),
-      isDone: result.isDone,
-      continueCursor: result.continueCursor,
-    };
-  },
-});
 
 // Decides and writes in one transaction so a join, guess, host change, or
 // returning host between the read and the write can't be overwritten.
@@ -103,23 +76,24 @@ export const removeExpiredGuests = internalMutation({
 
 // Handles one page of active Rooms, then persists the cursor in a continuation.
 // The cursor advances through the original index order even as Rooms end and
-// leave it. Every Room decision re-reads current state in its own transaction;
-// a fresh cron pass starts without a cursor and catches newly active Rooms.
-export const tick = internalAction({
+// leave it. Rooms whose Host is online have nothing to settle, so they are left
+// out. Each of the rest is scheduled, so it re-reads current state in its own
+// transaction and one that fails stops neither the others nor the next page.
+// A fresh cron pass starts without a cursor and catches newly active Rooms.
+export const tick = internalMutation({
   args: { cursor: v.optional(v.string()) },
   handler: async (ctx, { cursor }) => {
-    const {
-      roomIds,
-      isDone,
-      continueCursor,
-    }: { roomIds: Id<"rooms">[]; isDone: boolean; continueCursor: string } =
-      await ctx.runQuery(internal.cleanup._listUnattendedRoomIds, {
-        cursor: cursor ?? null,
-      });
+    const { page, isDone, continueCursor } = await ctx.db
+      .query("rooms")
+      .withIndex("by_status", (q) => q.eq("status", "active"))
+      .paginate({ cursor: cursor ?? null, numItems: ROOM_CLEANUP_PAGE_SIZE });
     await Promise.all(
-      roomIds.map((roomId) =>
-        ctx.runMutation(internal.cleanup._cleanupRoom, { roomId }),
-      ),
+      page.map(async (room) => {
+        if (await isOnlineIn(ctx, room._id, room.hostUserId)) return;
+        await ctx.scheduler.runAfter(0, internal.cleanup._cleanupRoom, {
+          roomId: room._id,
+        });
+      }),
     );
     if (!isDone) {
       await ctx.scheduler.runAfter(0, internal.cleanup.tick, {
