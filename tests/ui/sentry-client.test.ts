@@ -7,6 +7,12 @@ const sdk = vi.hoisted(() => ({
   captureException: vi.fn(),
   lazyLoadIntegration: vi.fn(() => new Promise<() => object>(() => {})),
   addIntegration: vi.fn(),
+  browserTracingIntegration: vi.fn(
+    (options: { shouldCreateSpanForRequest: (url: string) => boolean }) => ({
+      name: "BrowserTracing",
+      ...options,
+    }),
+  ),
 }));
 
 vi.mock("@sentry/nextjs", () => {
@@ -20,6 +26,7 @@ vi.mock("@sentry/nextjs", () => {
     captureException: sdk.captureException,
     lazyLoadIntegration: sdk.lazyLoadIntegration,
     addIntegration: sdk.addIntegration,
+    browserTracingIntegration: sdk.browserTracingIntegration,
   };
 });
 
@@ -54,6 +61,21 @@ it("shares in-flight initialization and the initialized SDK across callers", asy
   await loadSentry();
   expect(sdk.init).toHaveBeenCalledOnce();
   expect(sdk.lazyLoadIntegration).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["/api/version", false],
+  ["/api/version?from=poll", false],
+  ["/api/auth", true],
+  ["/api/version/history", true],
+  ["/other/api/version", true],
+  ["https://example.com/api/version", true],
+])("traces requests except the version poll: %s", async (url, traced) => {
+  const { loadSentry } = await import("@/lib/sentry-client");
+  await loadSentry();
+  const { integrations } = sdk.init.mock.calls[0][0];
+  expect(integrations).toHaveLength(1);
+  expect(integrations[0].shouldCreateSpanForRequest(url)).toBe(traced);
 });
 
 it("keeps error reporting available if optional Replay fails synchronously", async () => {
