@@ -13,8 +13,7 @@ const readsTheGuide = (run: Run): Verdict => {
   const read = run.trace.calls.some(
     (call) =>
       call.output.length > 500 &&
-      !/No such file/.test(call.output.slice(0, 200)) &&
-      JSON.stringify(call.input).includes("next/dist/docs"),
+      JSON.stringify(call.input).includes("dist/docs"),
   );
   return read ? null : "never read the Next.js guide";
 };

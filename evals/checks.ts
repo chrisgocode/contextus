@@ -75,9 +75,10 @@ export const testFirst =
     const test = firstWrite(run.trace, /\.test\.tsx?/);
     const code = firstWrite(run.trace, implementation);
     if (test === -1) return "no test was written";
-    if (code !== -1 && code < test) return "the code came before its test";
+    if (code === -1) return "can't tell when the code was written";
+    if (code < test) return "the code came before its test";
     const ran = run.trace.calls
-      .slice(test, code === -1 ? undefined : code)
+      .slice(test, code)
       .some((call) => /vitest|bun run test/.test(command(call)));
     return ran ? null : "the test wasn't run before the code was written";
   };

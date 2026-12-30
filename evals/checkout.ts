@@ -3,6 +3,7 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -107,11 +108,18 @@ export function createCheckout(tooling: string, deps: boolean): Checkout {
     const target = join(repo, path);
     rmSync(target, { recursive: true, force: true });
     if (tooling === "worktree") {
-      if (existsSync(join(SOURCE, path)))
-        cpSync(join(SOURCE, path), target, {
-          recursive: true,
-          verbatimSymlinks: true,
-        });
+      // Skips ignored files, such as someone's own .claude/settings.local.json.
+      const files = run(
+        SOURCE,
+        "git",
+        ...["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        ...["--", path],
+      );
+      for (const file of new Set(files.split("\0").filter(Boolean)))
+        if (lstatSync(join(SOURCE, file), { throwIfNoEntry: false }))
+          cpSync(join(SOURCE, file), join(repo, file), {
+            verbatimSymlinks: true,
+          });
     } else if (run(SOURCE, "git", "ls-tree", tooling, "--", path) !== "") {
       const tar = join(tmp, "tooling.tar");
       run(SOURCE, "git", "archive", "-o", tar, tooling, "--", path);
