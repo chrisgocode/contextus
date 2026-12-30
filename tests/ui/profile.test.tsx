@@ -20,6 +20,9 @@ const mocks = vi.hoisted(() => ({
   notFound: vi.fn(() => {
     throw new Error("NEXT_NOT_FOUND");
   }),
+  redirect: vi.fn((path: string) => {
+    throw new Error(`NEXT_REDIRECT ${path}`);
+  }),
   replace: vi.fn(),
   updateProfile: vi.fn(),
   useMutation: vi.fn(),
@@ -27,11 +30,17 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("convex/react", () => ({
+  useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
   useMutation: mocks.useMutation,
   useQuery: mocks.useQuery,
 }));
+vi.mock("@/app/(app)/user/[username]/_components/load-server-profile", () => ({
+  loadServerProfile: vi.fn(),
+}));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/navigation", () => ({
   notFound: mocks.notFound,
+  redirect: mocks.redirect,
   useRouter: () => ({ replace: mocks.replace }),
 }));
 
@@ -591,7 +600,13 @@ describe("UserProfilePage", () => {
       params: Promise.resolve({ username: "%C3%A9lodie" }),
     });
 
-    expect(page.props).toEqual({ username: "élodie" });
+    expect(page.props).toMatchObject({ username: "élodie" });
+  });
+
+  it("redirects to the username as it is stored", async () => {
+    await expect(
+      UserProfilePage({ params: Promise.resolve({ username: "%C3%89lodie" }) }),
+    ).rejects.toThrow("NEXT_REDIRECT /user/%C3%A9lodie");
   });
 
   it("renders not found for a malformed username escape", async () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import type { FunctionReturnType } from "convex/server";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { notFound, useRouter } from "next/navigation";
 import {
   type ChangeEvent,
@@ -22,6 +22,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { runMutation } from "@/lib/report-error";
 import { Achievements } from "./Achievements";
 import { ActivityGraph } from "./ActivityGraph";
+import { useProfileQuery as useQuery } from "./server-profile";
 
 // Mirrors the limits updateProfile enforces on the server.
 const AVATAR_ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
@@ -421,13 +422,18 @@ function ProfileEditor({
                 </div>
               </form>
             ) : (
-              <Button
-                disabled={isBusy}
-                onClick={beginEditing}
-                className="w-full justify-center hover:bg-muted/80"
-              >
-                Edit Profile
-              </Button>
+              // This can be on screen before its JavaScript has loaded. React
+              // keeps a form's submissions until then and runs them, unlike
+              // clicks.
+              <form action={beginEditing}>
+                <Button
+                  type="submit"
+                  disabled={isBusy}
+                  className="w-full justify-center hover:bg-muted/80"
+                >
+                  Edit Profile
+                </Button>
+              </form>
             ))}
         </div>
       </section>
