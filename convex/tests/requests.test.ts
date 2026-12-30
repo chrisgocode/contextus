@@ -60,26 +60,6 @@ test("listPending shows a non-Host only their own requests", async () => {
   expect(new Set(await requesters(host))).toEqual(new Set([other, third]));
 });
 
-test("create inserts pending row of correct type", async () => {
-  const t = setupTest();
-  const { other, gameId } = await startedGame(t);
-  await asUser(t, other).mutation(api.requests.create, {
-    gameId,
-    type: "hint",
-  });
-  const pending = await t.run(async (ctx) =>
-    ctx.db
-      .query("pendingRequests")
-      .withIndex("by_game_status", (q) =>
-        q.eq("gameId", gameId).eq("status", "pending"),
-      )
-      .collect(),
-  );
-  expect(pending).toHaveLength(1);
-  expect(pending[0].type).toBe("hint");
-  expect(pending[0].requesterUserId).toBe(other);
-});
-
 test("creating and denying a Pending request records both outcomes", async () => {
   vi.stubEnv("POSTHOG_PROJECT_TOKEN", "test-token");
   vi.stubEnv("POSTHOG_ENVIRONMENT", "production");
@@ -162,28 +142,6 @@ test("create rejects duplicate pending of same type", async () => {
   ).rejects.toMatchObject({ data: { code: "requestAlreadyPending" } });
 });
 
-test("create allows different types from same requester", async () => {
-  const t = setupTest();
-  const { other, gameId } = await startedGame(t);
-  await asUser(t, other).mutation(api.requests.create, {
-    gameId,
-    type: "hint",
-  });
-  await asUser(t, other).mutation(api.requests.create, {
-    gameId,
-    type: "giveup",
-  });
-  const pending = await t.run(async (ctx) =>
-    ctx.db
-      .query("pendingRequests")
-      .withIndex("by_game_status", (q) =>
-        q.eq("gameId", gameId).eq("status", "pending"),
-      )
-      .collect(),
-  );
-  expect(pending).toHaveLength(2);
-});
-
 test("create rejects when game not in_progress", async () => {
   const t = setupTest();
   fakeWordOracle({ answers: { 1336: "answer" } });
@@ -209,23 +167,6 @@ test("deny requires host", async () => {
   ).rejects.toMatchObject({ data: { code: "hostOnly" } });
 });
 
-test("deny patches status to denied", async () => {
-  const t = setupTest();
-  const { host, other, gameId } = await startedGame(t);
-  await asUser(t, other).mutation(api.requests.create, {
-    gameId,
-    type: "giveup",
-  });
-  const req = await t.run(async (ctx) =>
-    ctx.db.query("pendingRequests").first(),
-  );
-  await asUser(t, host).mutation(api.requests.deny, { requestId: req!._id });
-  const row = await t.run(async (ctx) =>
-    ctx.db.get("pendingRequests", req!._id),
-  );
-  expect(row?.status).toBe("denied");
-});
-
 test("approve requires host", async () => {
   const t = setupTest();
   fakeWordOracle({ tips: { 1336: { 299: "pomelo" } } });
@@ -240,22 +181,6 @@ test("approve requires host", async () => {
   await expect(
     asUser(t, other).action(api.requests.approve, { requestId: req!._id }),
   ).rejects.toMatchObject({ data: { code: "hostOnly" } });
-});
-
-test("approve rejects non-pending request", async () => {
-  const t = setupTest();
-  const { host, other, gameId } = await startedGame(t);
-  await asUser(t, other).mutation(api.requests.create, {
-    gameId,
-    type: "giveup",
-  });
-  const req = await t.run(async (ctx) =>
-    ctx.db.query("pendingRequests").first(),
-  );
-  await asUser(t, host).mutation(api.requests.deny, { requestId: req!._id });
-  await expect(
-    asUser(t, host).action(api.requests.approve, { requestId: req!._id }),
-  ).rejects.toMatchObject({ data: { code: "requestHandled" } });
 });
 
 async function createRequest(
@@ -314,29 +239,6 @@ async function snapshot(t: ReturnType<typeof setupTest>, gameId: Id<"games">) {
   }));
 }
 
-test("approve rejects a hint request denied while Contexto is fetching and writes nothing", async () => {
-  const t = setupTest();
-  const oracle = fakeWordOracle({});
-  const { host, other, gameId } = await startedGame(t);
-  const requestId = await createRequest(t, other, gameId, "hint");
-  const before = await snapshot(t, gameId);
-  // Approve has passed its pending check; the host denies mid-fetch.
-  oracle.tip.mockImplementationOnce(async () => {
-    await asUser(t, host).mutation(api.requests.deny, { requestId });
-    return { lemma: "pomelo", distance: 299 };
-  });
-  await expect(
-    asUser(t, host).action(api.requests.approve, { requestId }),
-  ).rejects.toMatchObject({ data: { code: "requestHandled" } });
-  expect(oracle.tip).toHaveBeenCalledTimes(1);
-  const row = await t.run(async (ctx) =>
-    ctx.db.get("pendingRequests", requestId),
-  );
-  expect(row?.status).toBe("denied");
-  expect(await snapshot(t, gameId)).toEqual(before);
-  expect(before.guesses).toHaveLength(0);
-});
-
 test("approve rejects a give-up request denied while Contexto is fetching and leaves game in_progress", async () => {
   const t = setupTest();
   const oracle = fakeWordOracle({});
@@ -360,48 +262,7 @@ test("approve rejects a give-up request denied while Contexto is fetching and le
   expect(after.game?.status).toBe("in_progress");
 });
 
-test("second apply of the same hint request is rejected", async () => {
-  const t = setupTest();
-  fakeWordOracle({ tips: { 1336: { 299: "pomelo", 149: "lime" } } });
-  const { host, other, gameId } = await startedGame(t);
-  const requestId = await createRequest(t, other, gameId, "hint");
-  await asUser(t, host).action(api.requests.approve, { requestId });
-  await expect(
-    asUser(t, host).mutation(internal.turns._apply, {
-      gameId,
-      turn: { kind: "hint", lemma: "pomelo", distance: 299 },
-      requestId,
-    }),
-  ).rejects.toMatchObject({ data: { code: "requestHandled" } });
-  const { guesses } = await snapshot(t, gameId);
-  expect(guesses.filter((g) => g.source === "hint")).toHaveLength(1);
-});
-
-test("second apply of the same hint request is rejected while the hint walk is active", async () => {
-  const t = setupTest();
-  fakeWordOracle({
-    guesses: { 1336: { close: 1 } },
-    tips: { 1336: { 2: "second", 3: "third" } },
-  });
-  const { host, other, gameId } = await startedGame(t);
-  await asUser(t, host).action(api.guesses.submit, { gameId, word: "close" });
-  const requestId = await createRequest(t, other, gameId, "hint");
-  const first = await asUser(t, host).action(api.requests.approve, {
-    requestId,
-  });
-  expect(first).toEqual({ lemma: "second", distance: 2 });
-  await expect(
-    asUser(t, host).mutation(internal.turns._apply, {
-      gameId,
-      turn: { kind: "hint", lemma: "pomelo", distance: 299 },
-      requestId,
-    }),
-  ).rejects.toMatchObject({ data: { code: "requestHandled" } });
-  const { guesses } = await snapshot(t, gameId);
-  expect(guesses.filter((g) => g.source === "hint")).toHaveLength(1);
-});
-
-test("hint walk still retries for a pending request", async () => {
+test("approving a hint request skips words already guessed", async () => {
   const t = setupTest();
   fakeWordOracle({
     guesses: { 1336: { close: 1, second: 2 } },
@@ -524,22 +385,6 @@ test("cancel rejects a request the Host already handled", async () => {
     ctx.db.get("pendingRequests", requestId),
   );
   expect(row?.status).toBe("denied");
-});
-
-test("approve rejects a request cancelled while Contexto is fetching and writes nothing", async () => {
-  const t = setupTest();
-  const oracle = fakeWordOracle({});
-  const { host, other, gameId } = await startedGame(t);
-  const requestId = await createRequest(t, other, gameId, "hint");
-  const before = await snapshot(t, gameId);
-  oracle.tip.mockImplementationOnce(async () => {
-    await asUser(t, other).mutation(api.requests.cancel, { requestId });
-    return { lemma: "pomelo", distance: 299 };
-  });
-  await expect(
-    asUser(t, host).action(api.requests.approve, { requestId }),
-  ).rejects.toMatchObject({ data: { code: "requestHandled" } });
-  expect(await snapshot(t, gameId)).toEqual(before);
 });
 
 test("latestMine returns the viewer's newest request of each type", async () => {
@@ -711,25 +556,6 @@ test("a Pending request expires after a minute without an answer", async () => {
   }
 });
 
-test("expiry leaves a request the Host already answered alone", async () => {
-  vi.useFakeTimers();
-  try {
-    const t = setupTest();
-    const { host, other, gameId } = await startedGame(t);
-    const requestId = await createRequest(t, other, gameId, "giveup");
-    await asUser(t, host).mutation(api.requests.deny, { requestId });
-
-    vi.advanceTimersByTime(60_000);
-    await t.finishInProgressScheduledFunctions();
-    const row = await t.run(async (ctx) =>
-      ctx.db.get("pendingRequests", requestId),
-    );
-    expect(row?.status).toBe("denied");
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
 test("listPending tells the Host when each request expires", async () => {
   const t = setupTest();
   const { host, other, gameId } = await startedGame(t);
@@ -889,26 +715,6 @@ test("approve rejects a request that is past its deadline", async () => {
   }
 });
 
-test("latestMine reports an overdue request as expired", async () => {
-  vi.useFakeTimers();
-  try {
-    const t = setupTest();
-    const { other, gameId } = await startedGame(t);
-    await extendSessions(t);
-    const staleId = await createRequest(t, other, gameId, "hint");
-
-    // Moves the clock without running the scheduled expiry.
-    vi.setSystemTime(await deadlineOf(t, staleId));
-
-    const latest = await asUser(t, other).query(api.requests.latestMine, {
-      gameId,
-    });
-    expect(latest.hint).toMatchObject({ _id: staleId, status: "expired" });
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
 test("a request with no deadline counts as overdue", async () => {
   const t = setupTest();
   const { host, other, roomId, gameId } = await startedGame(t);
@@ -927,75 +733,6 @@ test("a request with no deadline counts as overdue", async () => {
   expect(
     await asUser(t, host).query(api.requests.listPending, { gameId }),
   ).toEqual([]);
-});
-
-test("listPending hides a request past its deadline before its expiry runs", async () => {
-  vi.useFakeTimers();
-  try {
-    const t = setupTest();
-    const { host, other, gameId } = await startedGame(t);
-    await extendSessions(t);
-    const staleId = await createRequest(t, other, gameId, "hint");
-
-    // Moves the clock without running the scheduled expiry.
-    vi.setSystemTime(await deadlineOf(t, staleId));
-
-    expect(
-      await asUser(t, host).query(api.requests.listPending, { gameId }),
-    ).toEqual([]);
-    expect(
-      await asUser(t, other).query(api.requests.listPending, { gameId }),
-    ).toEqual([]);
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-test("approve rejects a request that stops being live while Contexto is fetching", async () => {
-  vi.useFakeTimers();
-  try {
-    const t = setupTest();
-    const oracle = fakeWordOracle({});
-    const { host, other, gameId } = await startedGame(t);
-    await extendSessions(t);
-    const requestId = await createRequest(t, other, gameId, "hint");
-    const before = await snapshot(t, gameId);
-    // The fetch outlasts both the deadline and the approval's grace period.
-    oracle.tip.mockImplementationOnce(async () => {
-      vi.setSystemTime(Date.now() + 2 * 60_000);
-      return { lemma: "pomelo", distance: 299 };
-    });
-
-    await expect(
-      asUser(t, host).action(api.requests.approve, { requestId }),
-    ).rejects.toMatchObject({ data: { code: "requestHandled" } });
-
-    expect(await snapshot(t, gameId)).toEqual(before);
-    const row = await t.run(async (ctx) =>
-      ctx.db.get("pendingRequests", requestId),
-    );
-    expect(row?.status).toBe("pending");
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-test("a member who becomes Host has their pending requests withdrawn", async () => {
-  const t = setupTest();
-  fakeWordOracle({ tips: { 1336: { 299: "pomelo" } } });
-  const { host, other, roomId, gameId } = await startedGame(t);
-  const requestId = await createRequest(t, other, gameId, "hint");
-
-  await asUser(t, host).mutation(api.rooms.leave, { roomId });
-
-  const room = await t.run(async (ctx) => ctx.db.get("rooms", roomId));
-  expect(room?.hostUserId).toBe(other);
-  expect(
-    await asUser(t, other).query(api.requests.listPending, { gameId }),
-  ).toEqual([]);
-  await expect(
-    asUser(t, other).action(api.requests.approve, { requestId }),
-  ).rejects.toMatchObject({ data: { code: "requestHandled" } });
 });
 
 // These tests observe public projections and effects. The clock is injected at

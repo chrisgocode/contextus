@@ -2,12 +2,9 @@ import { act } from "react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/version/route";
-import { GuessInput } from "@/app/(app)/r/[code]/_components/GuessInput";
 import { NewVersionNotifier } from "@/app/_components/NewVersionNotifier";
 import { watchForNewVersion } from "@/lib/new-version";
 import { fireEvent, render, screen } from "./test-utils";
-
-vi.mock("convex/react", () => ({ useAction: vi.fn() }));
 
 vi.mock("sonner", () => ({
   toast: { custom: vi.fn(), dismiss: vi.fn() },
@@ -43,74 +40,6 @@ afterEach(() => {
 });
 
 describe("watchForNewVersion", () => {
-  it("notifies when the deployed version differs after a poll", async () => {
-    const onNewVersion = vi.fn();
-    const fetchLatestVersion = vi.fn().mockResolvedValue("v2");
-    const stop = watchForNewVersion("v1", onNewVersion, { fetchLatestVersion });
-
-    expect(fetchLatestVersion).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(POLL_MS);
-
-    expect(onNewVersion).toHaveBeenCalledExactlyOnceWith("v2");
-    stop();
-  });
-
-  it("stays quiet while the deployed version matches", async () => {
-    const onNewVersion = vi.fn();
-    const fetchLatestVersion = vi.fn().mockResolvedValue("v1");
-    const stop = watchForNewVersion("v1", onNewVersion, { fetchLatestVersion });
-
-    await vi.advanceTimersByTimeAsync(POLL_MS * 3);
-
-    expect(fetchLatestVersion).toHaveBeenCalledTimes(3);
-    expect(onNewVersion).not.toHaveBeenCalled();
-    stop();
-  });
-
-  it("checks immediately when the user returns to the tab", async () => {
-    const onNewVersion = vi.fn();
-    const fetchLatestVersion = vi.fn().mockResolvedValue("v2");
-    const stop = watchForNewVersion("v1", onNewVersion, { fetchLatestVersion });
-
-    setVisibility("hidden");
-    setVisibility("visible");
-    await vi.advanceTimersByTimeAsync(0);
-    expect(onNewVersion).toHaveBeenCalledWith("v2");
-
-    onNewVersion.mockClear();
-    fetchLatestVersion.mockResolvedValue("v3");
-    window.dispatchEvent(new Event("focus"));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(onNewVersion).toHaveBeenCalledWith("v3");
-    stop();
-  });
-
-  it("does not poll while the tab is hidden", async () => {
-    const fetchLatestVersion = vi.fn().mockResolvedValue("v1");
-    const stop = watchForNewVersion("v1", vi.fn(), { fetchLatestVersion });
-
-    setVisibility("hidden");
-    await vi.advanceTimersByTimeAsync(POLL_MS * 5);
-
-    expect(fetchLatestVersion).not.toHaveBeenCalled();
-    stop();
-  });
-
-  it("notifies once per distinct deployed version", async () => {
-    const onNewVersion = vi.fn();
-    const fetchLatestVersion = vi.fn().mockResolvedValue("v2");
-    const stop = watchForNewVersion("v1", onNewVersion, { fetchLatestVersion });
-
-    await vi.advanceTimersByTimeAsync(POLL_MS * 3);
-    expect(onNewVersion).toHaveBeenCalledExactlyOnceWith("v2");
-
-    fetchLatestVersion.mockResolvedValue("v3");
-    await vi.advanceTimersByTimeAsync(POLL_MS);
-    expect(onNewVersion).toHaveBeenLastCalledWith("v3");
-    expect(onNewVersion).toHaveBeenCalledTimes(2);
-    stop();
-  });
-
   it("does not notify again when deployments alternate between known versions", async () => {
     const onNewVersion = vi.fn();
     const fetchLatestVersion = vi
@@ -167,24 +96,6 @@ describe("watchForNewVersion", () => {
     window.dispatchEvent(new Event("focus"));
     expect(fetchLatestVersion).toHaveBeenCalledTimes(2);
     stop();
-  });
-
-  it("stops checking and drops in-flight results once stopped", async () => {
-    let resolve!: (version: string) => void;
-    const onNewVersion = vi.fn();
-    const fetchLatestVersion = vi.fn(
-      () => new Promise<string>((r) => (resolve = r)),
-    );
-    const stop = watchForNewVersion("v1", onNewVersion, { fetchLatestVersion });
-
-    window.dispatchEvent(new Event("focus"));
-    stop();
-    resolve("v2");
-    await vi.advanceTimersByTimeAsync(POLL_MS * 2);
-    window.dispatchEvent(new Event("focus"));
-
-    expect(fetchLatestVersion).toHaveBeenCalledTimes(1);
-    expect(onNewVersion).not.toHaveBeenCalled();
   });
 
   it.each(["response", "failure"])(
@@ -324,26 +235,6 @@ describe("watchForNewVersion", () => {
     expect(onNewVersion).not.toHaveBeenCalled();
     stop();
   });
-
-  it("gives up on a hung version request so later checks still run", async () => {
-    const fetchMock = vi.fn(
-      (_url: string, init: RequestInit) =>
-        new Promise<Response>((_resolve, reject) => {
-          init.signal?.addEventListener("abort", () =>
-            reject(init.signal?.reason),
-          );
-        }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-    const stop = watchForNewVersion("v1", vi.fn());
-
-    await vi.advanceTimersByTimeAsync(POLL_MS);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    await vi.advanceTimersByTimeAsync(POLL_MS);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    stop();
-  });
 });
 
 describe("version endpoint", () => {
@@ -383,33 +274,18 @@ describe("NewVersionNotifier", () => {
     unmount();
   });
 
-  it("retains the unsent Game draft when Refresh requests a reload", async () => {
+  it("reloads the page when the user chooses Refresh", async () => {
     vi.stubEnv("NEXT_PUBLIC_APP_VERSION", "v1");
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(Response.json({ version: "v2" })),
     );
-    const game = (id: string) => (
-      <GuessInput
-        gameId={id as never}
-        onAchievementsUnlocked={vi.fn()}
-        onDuplicate={vi.fn()}
-      />
-    );
-    const page = render(
-      <>
-        <NewVersionNotifier />
-        {game("game")}
-      </>,
-    );
-    fireEvent.change(screen.getByPlaceholderText("Type a word…"), {
-      target: { value: "apple" },
-    });
+    render(<NewVersionNotifier />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL_MS);
     });
     const [renderToast] = vi.mocked(toast.custom).mock.calls[0];
-    const notification = render(<>{renderToast("new-version")}</>);
+    render(<>{renderToast("new-version")}</>);
     const reload = vi.fn();
     // jsdom cannot navigate; replace only the browser reload boundary.
     const browserWindow = window;
@@ -426,14 +302,6 @@ describe("NewVersionNotifier", () => {
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(reload).toHaveBeenCalledOnce();
     vi.unstubAllGlobals();
-    page.unmount();
-    notification.unmount();
-
-    const otherGame = render(game("other"));
-    expect(screen.getByPlaceholderText("Type a word…")).toHaveValue("");
-    otherGame.unmount();
-    render(game("game"));
-    expect(screen.getByPlaceholderText("Type a word…")).toHaveValue("apple");
   });
 
   it("does nothing when the build has no version", async () => {

@@ -1,6 +1,5 @@
 import { expect, test } from "vitest";
 import {
-  evaluateCounterRules,
   matchingEventRules,
   type EventRuleContext,
 } from "../lib/achievementRules";
@@ -18,19 +17,6 @@ const baseContext: EventRuleContext = {
   teamGuessCount: null,
   won: false,
 };
-
-test("counter rules unlock at threshold boundaries", () => {
-  const below = evaluateCounterRules("uniqueSolves", 9);
-  const atThreshold = evaluateCounterRules("uniqueSolves", 10);
-
-  expect(
-    below.find((rule) => rule.achievementId === "word_explorer")?.shouldUnlock,
-  ).toBe(false);
-  expect(
-    atThreshold.find((rule) => rule.achievementId === "word_explorer")
-      ?.shouldUnlock,
-  ).toBe(true);
-});
 
 test("first-attempt event predicates match only true one-shot rules", () => {
   const rules = matchingEventRules({

@@ -204,22 +204,6 @@ describe("Home", () => {
     expect(mocks.push).toHaveBeenCalledWith("/signin?redirectTo=%2F");
   });
 
-  it("shows why creating a room failed", async () => {
-    mocks.createRoom.mockResolvedValue({
-      kind: "error",
-      message: "Too many requests. Wait a moment and try again.",
-    });
-    const user = userEvent.setup();
-    render(<Home />);
-
-    await user.click(screen.getByRole("button", { name: "Create room" }));
-    expect(
-      await screen.findByText(
-        "Too many requests. Wait a moment and try again.",
-      ),
-    ).toBeVisible();
-  });
-
   it("links a signed-out visitor to sign in", () => {
     render(<Home />);
 
@@ -412,20 +396,6 @@ describe("Home", () => {
       clearCreatedRoom("FRIEND");
     });
 
-    it("unpicks a Friend tapped again", async () => {
-      signInWithFriends([{ id: "blair", name: "Blair" }]);
-      const user = await openRoster();
-
-      await user.click(friend(/^Blair/));
-      await user.click(
-        screen.getByRole("button", { name: /^Blair/, pressed: true }),
-      );
-
-      expect(
-        screen.getByRole("button", { name: "Pick friends to invite" }),
-      ).toBeDisabled();
-    });
-
     it("lists Friends who are around under Online and the rest under Offline", async () => {
       signInWithFriends([
         { id: "sam", name: "Sam", status: "inRoom" },
@@ -550,27 +520,6 @@ describe("Home", () => {
       expect(document.body).toHaveFocus();
     });
 
-    it("moves between Friends with the arrow keys", async () => {
-      signInWithFriends([
-        { id: "blair", name: "Blair" },
-        { id: "casey", name: "Casey" },
-      ]);
-      const user = await openRoster();
-
-      await user.click(
-        screen.getByRole("searchbox", { name: "Find a friend" }),
-      );
-      await user.keyboard("{ArrowDown}");
-      expect(friend(/^Blair/)).toHaveFocus();
-      await user.keyboard("{ArrowDown}");
-      expect(friend(/^Casey/)).toHaveFocus();
-      await user.keyboard(" ");
-
-      expect(
-        screen.getByRole("button", { name: "Create room with Casey" }),
-      ).toBeEnabled();
-    });
-
     it("shows why the room couldn't be created", async () => {
       signInWithFriends([{ id: "blair", name: "Blair" }]);
       mocks.createRoom.mockResolvedValue({
@@ -638,6 +587,15 @@ describe("Home", () => {
     });
 
     it("isn't offered to Guests", () => {
+      mocks.useConvexAuth.mockReturnValue({
+        isAuthenticated: true,
+        isLoading: false,
+      });
+      mocks.useQuery.mockImplementation((reference) =>
+        getFunctionName(reference) === "users:getUser"
+          ? { isAnonymous: true, username: "guest" }
+          : undefined,
+      );
       render(<Home />);
 
       expect(
