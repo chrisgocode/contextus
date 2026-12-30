@@ -5,6 +5,7 @@ import { useAuthToken } from "@convex-dev/auth/react";
 import { ConvexReactClient } from "convex/react";
 import { ReactNode, useEffect, useRef } from "react";
 import { PostHogIdentity } from "@/components/PostHogIdentity";
+import { liveWebSocket } from "@/lib/live-web-socket";
 
 // Convex Auth hands the client a new token only when the viewer goes from
 // signed out to signed in, or when the old token is about to expire. A new
@@ -28,7 +29,9 @@ class SessionConvexClient extends ConvexReactClient {
   }
 }
 
-const convex = new SessionConvexClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
+const convex = new SessionConvexClient(process.env.NEXT_PUBLIC_CONVEX_URL!, {
+  webSocketConstructor: liveWebSocket(),
+});
 
 // Convex Auth access tokens carry `userId|sessionId` as their subject.
 function sessionOf(token: string | null) {
