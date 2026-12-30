@@ -28,6 +28,7 @@ import {
 import { api } from "@/convex/_generated/api";
 import { reportClientError, runMutation } from "@/lib/report-error";
 import { testIds } from "@/lib/test-ids";
+import { useHydrated } from "@/lib/use-hydrated";
 import { AssistSheet } from "./_components/AssistSheet";
 import { EndGameBanner } from "./_components/EndGameBanner";
 import { preloadCalendar } from "./_components/calendar-loader";
@@ -231,6 +232,7 @@ function RoomLoaded({
   const onlineSet = usePresenceSet(room._id, viewerUserId);
   const hostMember = members.find((m) => m.isHost);
   const viewerMember = members.find((m) => m.userId === viewerUserId);
+  const isHydrated = useHydrated();
   const [achievementUnlocks, setAchievementUnlocks] = useState<
     AchievementUnlockQueueItem[]
   >([]);
@@ -272,7 +274,12 @@ function RoomLoaded({
         </div>
         {/* Room actions that aren't part of playing sit in one menu, so the
             header stays a single row on phones. */}
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        {/* These can be on screen before their JavaScript has loaded, so they
+            stay disabled until a press does something. */}
+        <fieldset
+          disabled={!isHydrated}
+          className="flex shrink-0 items-center gap-1 sm:gap-2"
+        >
           {/* Icon-only on phones, so the room code isn't truncated. */}
           <Button
             variant="outline"
@@ -310,7 +317,7 @@ function RoomLoaded({
               )}
             </DropdownMenuContent>
           </DropdownMenu>
-        </div>
+        </fieldset>
       </header>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_280px]">
