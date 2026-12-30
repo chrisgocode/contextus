@@ -67,7 +67,9 @@ async function holdTokenRefresh(context: BrowserContext) {
 async function openGuestTab(context: BrowserContext) {
   const tab = await context.newPage();
   await tab.goto("/");
-  await expect(tab.getByText("Your active rooms")).toBeVisible();
+  await expect(
+    tab.getByRole("heading", { name: "Your active rooms" }),
+  ).toBeVisible();
   return tab;
 }
 

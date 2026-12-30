@@ -102,7 +102,9 @@ test("a Guest has Sign in before any JavaScript, and keeps it", async ({
 
   release();
   // Shown once the browser is connected as the Guest.
-  await expect(page.getByText("Your active rooms")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Your active rooms" }),
+  ).toBeVisible();
   expect(links.join(" ")).toMatch(/^(none )?Sign in$/);
 });
 
@@ -113,17 +115,18 @@ test("a player's active rooms are there before any JavaScript, and stay until on
   await signInAsGuest(context);
   const guest = await clientFor(context);
   const { code, roomId } = await guest!.mutation(api.rooms.create, {});
-  const room = page.locator(`a[href="/r/${code}"]`);
+  const room = page.getByRole("link", { name: "Join", exact: true });
   const release = await holdScripts(page);
 
   await page.goto("/", { waitUntil: "commit" });
-  await expect(room).toBeVisible();
+  await expect(room).toHaveAttribute("href", `/r/${code}`);
   // Counts every frame without the room from here on.
   await page.evaluate((href) => {
     const seen = window as unknown as { missing: number };
     seen.missing = 0;
     const look = () => {
-      if (!document.querySelector(`a[href="${href}"]`)) seen.missing++;
+      const links = document.querySelectorAll(`a[href="${href}"]`);
+      if (![...links].some((link) => link.checkVisibility())) seen.missing++;
       requestAnimationFrame(look);
     };
     look();
