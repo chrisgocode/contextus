@@ -14,6 +14,12 @@ export type FriendRequestSource =
   | "suggestion"
   | "username";
 
+type RequestProperties = {
+  request_id: Id<"pendingRequests">;
+  game_id: Id<"games">;
+  request_type: "hint" | "giveup";
+};
+
 type EventCatalog = {
   // `invited_count` is above zero for Play with friends.
   room_created: { room_id: Id<"rooms">; invited_count: number };
@@ -57,11 +63,7 @@ type EventCatalog = {
     member_count: number;
     duration_ms: number;
   };
-  request_approved: {
-    request_id: Id<"pendingRequests">;
-    game_id: Id<"games">;
-    request_type: "hint" | "giveup";
-  };
+  request_approved: RequestProperties;
   contexto_request: {
     endpoint: "distance" | "tip" | "answer";
     duration_ms: number;
@@ -98,26 +100,10 @@ type EventCatalog = {
     duration_ms: number;
     tips_tried?: number;
   };
-  request_created: {
-    request_id: Id<"pendingRequests">;
-    game_id: Id<"games">;
-    request_type: "hint" | "giveup";
-  };
-  request_denied: {
-    request_id: Id<"pendingRequests">;
-    game_id: Id<"games">;
-    request_type: "hint" | "giveup";
-  };
-  request_expired: {
-    request_id: Id<"pendingRequests">;
-    game_id: Id<"games">;
-    request_type: "hint" | "giveup";
-  };
-  request_cancelled: {
-    request_id: Id<"pendingRequests">;
-    game_id: Id<"games">;
-    request_type: "hint" | "giveup";
-  };
+  request_created: RequestProperties;
+  request_denied: RequestProperties;
+  request_expired: RequestProperties;
+  request_cancelled: RequestProperties;
   friend_request_sent: {
     recipient_user_id: Id<"users">;
     via: FriendRequestSource;

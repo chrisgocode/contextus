@@ -15,7 +15,7 @@ type ReadCtx = Pick<QueryCtx, "db">;
 type WriteCtx = Pick<MutationCtx, "db">;
 type UserId = Id<"users">;
 
-export const INVITE_TTL_MS = 5 * 60 * 1000;
+const INVITE_TTL_MS = 5 * 60 * 1000;
 
 const MAX_INVITES_LISTED = 50;
 
@@ -70,7 +70,7 @@ function decideInvite(
   }
 }
 
-export function isOpen(invite: Doc<"invites">, now: number) {
+function isOpen(invite: Doc<"invites">, now: number) {
   return inviteState(invite, now).kind === "open";
 }
 

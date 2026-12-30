@@ -2,7 +2,11 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { reconcileHistory } from "./achievementTransitions";
 import { applyCounterAchievements } from "../achievements";
-import { settleCurrentGame } from "./playerGameStats";
+import {
+  findAchievementStats,
+  findPlayerStats,
+  settleCurrentGame,
+} from "./playerGameStats";
 import { depart } from "./roomMembership";
 
 // Per-row merge handlers registered in `accountLifecycle.ts` and run by the
@@ -67,29 +71,11 @@ export async function mergeRequest(
   row: Doc<"pendingRequests">,
   merge: MergeState,
 ) {
-  const { targetUserId } = merge;
-  // Only a pending request has to be unique per requester; handled ones are
-  // history, and asking again after a denial or an expiry repeats them.
-  const existing =
-    row.status === "pending"
-      ? await ctx.db
-          .query("pendingRequests")
-          .withIndex("by_requester_game_type_status", (q) =>
-            q
-              .eq("requesterUserId", targetUserId)
-              .eq("gameId", row.gameId)
-              .eq("type", row.type)
-              .eq("status", "pending"),
-          )
-          .first()
-      : null;
-  if (existing === null) {
-    await ctx.db.patch("pendingRequests", row._id, {
-      requesterUserId: targetUserId,
-    });
-  } else {
-    await ctx.db.delete("pendingRequests", row._id);
-  }
+  // A Game has at most one pending request of each type, whoever asked, so the
+  // account can't already hold a matching one.
+  await ctx.db.patch("pendingRequests", row._id, {
+    requesterUserId: merge.targetUserId,
+  });
 }
 
 export async function mergeWin(
@@ -180,10 +166,7 @@ export async function mergeAchievementStats(
   merge: MergeState,
 ) {
   const { targetUserId } = merge;
-  const target = await ctx.db
-    .query("userAchievementStats")
-    .withIndex("by_user", (q) => q.eq("userId", targetUserId))
-    .unique();
+  const target = await findAchievementStats(ctx, targetUserId);
   if (target === null) {
     await ctx.db.patch("userAchievementStats", row._id, {
       userId: targetUserId,
@@ -231,12 +214,7 @@ export async function mergeGamePlayerStats(
   await settleCurrentGame(ctx, targetUserId);
   const row = await ctx.db.get("gamePlayerStats", stale._id);
   if (row === null) return;
-  const existing = await ctx.db
-    .query("gamePlayerStats")
-    .withIndex("by_game_user", (q) =>
-      q.eq("gameId", row.gameId).eq("userId", targetUserId),
-    )
-    .unique();
+  const existing = await findPlayerStats(ctx, row.gameId, targetUserId);
   if (existing === null) {
     await ctx.db.patch("gamePlayerStats", row._id, { userId: targetUserId });
     await applyCounterAchievements(
@@ -274,24 +252,20 @@ export async function reconcileCounterAchievements(
   ctx: MergeCtx,
   userId: Id<"users">,
 ) {
-  const stats = await ctx.db
-    .query("userAchievementStats")
-    .withIndex("by_user", (q) => q.eq("userId", userId))
-    .unique();
+  const stats = await findAchievementStats(ctx, userId);
   if (stats === null) return;
-  const counters = {
-    redGuesses: stats.redGuesses,
-    yellowGuesses: stats.yellowGuesses,
-    greenGuesses: stats.greenGuesses,
-    uniqueSolves: stats.uniqueSolves,
-  };
   const now = Date.now();
-  for (const [counterId, value] of Object.entries(counters)) {
+  for (const counterId of [
+    "redGuesses",
+    "yellowGuesses",
+    "greenGuesses",
+    "uniqueSolves",
+  ] as const) {
     await applyCounterAchievements(
       ctx,
       userId,
-      counterId as keyof typeof counters,
-      value,
+      counterId,
+      stats[counterId],
       now,
     );
   }

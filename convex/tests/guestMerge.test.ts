@@ -222,42 +222,6 @@ test("guest merge transfers guest-hosted rooms", async () => {
   expect(room?.hostUserId).toBe(target);
 });
 
-test("guest merge deduplicates overlapping pending requests", async () => {
-  const t = setupTest();
-  const host = await seedUser(t);
-  const guest = await seedUser(t, { isAnonymous: true });
-  const target = await seedUser(t);
-  const { roomId, code } = await asUser(t, host).mutation(api.rooms.create, {});
-  await asUser(t, guest).mutation(api.rooms.join, { code });
-  await asUser(t, target).mutation(api.rooms.join, { code });
-  const { gameId } = await asUser(t, host).mutation(api.games.start, {
-    roomId,
-    contextoGameId: 1336,
-  });
-  // Seeded directly: create allows one pending hint request per Game.
-  const createdAt = Date.now();
-  await t.run(async (ctx) => {
-    for (const requesterUserId of [guest, target]) {
-      await ctx.db.insert("pendingRequests", {
-        roomId,
-        gameId,
-        requesterUserId,
-        type: "hint",
-        status: "pending",
-        createdAt,
-        expiresAt: createdAt + 60_000,
-      });
-    }
-  });
-
-  await mergeGuest(t, guest, target);
-
-  const requests = await asUser(t, host).query(api.requests.listPending, {
-    gameId,
-  });
-  expect(requests).toHaveLength(1);
-});
-
 test("guest merge keeps every handled request", async () => {
   const t = setupTest();
   const host = await seedUser(t);

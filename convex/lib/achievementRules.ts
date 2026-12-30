@@ -8,7 +8,7 @@ export type CounterRuleId =
   | "gameRealGuesses"
   | "streakDays";
 
-export type CounterAchievementRule = {
+type CounterAchievementRule = {
   counterId: CounterRuleId;
   achievementId: AchievementId;
   threshold: number;
@@ -76,7 +76,7 @@ export type EventRuleContext = {
   won: boolean;
 };
 
-export type EventPredicateId =
+type EventPredicateId =
   | "firstEverAttemptAndGreen"
   | "firstEverAttemptAndTop10"
   | "firstEverAttemptAndSecondClosest"
@@ -87,7 +87,7 @@ export type EventPredicateId =
   | "wonAfterMoreThan100OwnGuesses"
   | "wonWithNoBacktracking";
 
-export const eventPredicates = {
+const eventPredicates = {
   firstEverAttemptAndGreen: (ctx: EventRuleContext) =>
     ctx.isFirstEverAttemptForPuzzle && ctx.distance <= 300,
   firstEverAttemptAndTop10: (ctx: EventRuleContext) =>
@@ -113,96 +113,83 @@ export const eventPredicates = {
     ctx.playerStats.noBacktrackingSoFar,
 } satisfies Record<EventPredicateId, (ctx: EventRuleContext) => boolean>;
 
-export type EventAchievementRule = {
+type EventAchievementRule = {
   achievementId: AchievementId;
   predicateId: EventPredicateId;
-  progress: number;
 };
 
-export const eventAchievementRules = [
+const eventAchievementRules = [
   {
     achievementId: "lucky_shot",
     predicateId: "firstEverAttemptAndGreen",
-    progress: 1,
   },
   {
     achievementId: "scorching_hot",
     predicateId: "firstEverAttemptAndTop10",
-    progress: 1,
   },
   {
     achievementId: "so_close",
     predicateId: "firstEverAttemptAndSecondClosest",
-    progress: 1,
   },
   {
     achievementId: "one_and_done",
     predicateId: "firstEverAttemptAndWon",
-    progress: 1,
   },
   {
     achievementId: "sharp_mind",
     predicateId: "winnerTeamGuessesUnder50",
-    progress: 1,
   },
   {
     achievementId: "mind_reader",
     predicateId: "winnerTeamGuessesUnder25",
-    progress: 1,
   },
   {
     achievementId: "psychic",
     predicateId: "winnerTeamGuessesUnder5",
-    progress: 1,
   },
   {
     achievementId: "comeback_kid",
     predicateId: "wonAfterMoreThan100OwnGuesses",
-    progress: 1,
   },
   {
     achievementId: "no_backtracking",
     predicateId: "wonWithNoBacktracking",
-    progress: 1,
   },
 ] satisfies EventAchievementRule[];
 
 // Solve rules run for every active guesser credited with a solve, in that
 // player's local time.
-export type SolveRuleContext = {
+type SolveRuleContext = {
   localMinuteOfDay: number;
   // Minutes since the puzzle's local release, or null unless the puzzle is
   // the player's current local day's puzzle.
   minutesSinceRelease: number | null;
 };
 
-export type SolvePredicateId =
+type SolvePredicateId =
   | "solvedBetweenMidnightAnd4am"
   | "solvedWithin10MinutesOfRelease";
 
-export const solvePredicates = {
+const solvePredicates = {
   solvedBetweenMidnightAnd4am: (ctx: SolveRuleContext) =>
     ctx.localMinuteOfDay < 4 * 60,
   solvedWithin10MinutesOfRelease: (ctx: SolveRuleContext) =>
     ctx.minutesSinceRelease !== null && ctx.minutesSinceRelease < 10,
 } satisfies Record<SolvePredicateId, (ctx: SolveRuleContext) => boolean>;
 
-export type SolveAchievementRule = {
+type SolveAchievementRule = {
   achievementId: AchievementId;
   predicateId: SolvePredicateId;
-  progress: number;
 };
 
-export const solveAchievementRules = [
+const solveAchievementRules = [
   {
     achievementId: "night_owl",
     predicateId: "solvedBetweenMidnightAnd4am",
-    progress: 1,
   },
   {
     achievementId: "early_bird",
     predicateId: "solvedWithin10MinutesOfRelease",
-    progress: 1,
   },
 ] satisfies SolveAchievementRule[];
 
@@ -212,7 +199,7 @@ export function counterRulesFor(
   return counterAchievementRules.filter((rule) => rule.counterId === counterId);
 }
 
-export type CounterRuleEvaluation = CounterAchievementRule & {
+type CounterRuleEvaluation = CounterAchievementRule & {
   shouldUnlock: boolean;
 };
 

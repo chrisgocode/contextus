@@ -14,10 +14,10 @@ type ReadCtx = Pick<QueryCtx, "db">;
 type WriteCtx = Pick<MutationCtx, "db" | "scheduler">;
 type UserId = Id<"users">;
 
-export const MAX_FRIENDS = 200;
-export const MAX_PENDING_OUTGOING = 50;
+const MAX_FRIENDS = 200;
+const MAX_PENDING_OUTGOING = 50;
 
-export type Relationship = "none" | "requested" | "incoming" | "friends";
+type Relationship = "none" | "requested" | "incoming" | "friends";
 
 function pair(a: UserId, b: UserId) {
   return a < b
@@ -139,14 +139,7 @@ function decideRelationship(
 }
 
 async function hasMaxFriends(ctx: ReadCtx, userId: UserId) {
-  const first = await side(ctx, userId, "first", "friends", false).take(
-    MAX_FRIENDS,
-  );
-  if (first.length === MAX_FRIENDS) return true;
-  const second = await side(ctx, userId, "second", "friends", false).take(
-    MAX_FRIENDS - first.length,
-  );
-  return first.length + second.length >= MAX_FRIENDS;
+  return (await listFriends(ctx, userId)).length >= MAX_FRIENDS;
 }
 
 async function assertRoomForFriend(ctx: ReadCtx, actor: UserId, other: UserId) {
