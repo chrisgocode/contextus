@@ -30,7 +30,10 @@ function AvatarImage({
   className,
   src,
   ...props
-}: Omit<React.ComponentProps<typeof AvatarPrimitive.Image>, "src"> & {
+}: Omit<
+  React.ComponentProps<typeof AvatarPrimitive.Image>,
+  "src" | "onLoadingStatusChange"
+> & {
   src: string;
 }) {
   // If the small version can't be made, the original still can be shown.
