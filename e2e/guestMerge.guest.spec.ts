@@ -285,7 +285,7 @@ for (const screen of ["Home", "a Room"]) {
     await page.goto(screen === "Home" ? "/" : roomUrl);
     await expect(
       screen === "Home"
-        ? page.getByText("Your active rooms")
+        ? page.getByRole("heading", { name: "Your active rooms" })
         : page.getByText("house", { exact: true }).first(),
     ).toBeVisible();
     // A static page outside the app's layout, without a page load.
