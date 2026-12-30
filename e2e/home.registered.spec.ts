@@ -25,7 +25,9 @@ test("makes Home inert while a room opens", async ({
   await page.goto("/");
   // Rendered once auth resolves on the client, so Home has hydrated and the
   // Create button has its handler.
-  await expect(page.getByRole("button", { name: "Profile" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Friends", exact: true }),
+  ).toBeVisible();
 
   const createButton = page.getByRole("button", {
     name: "Create room",
@@ -84,19 +86,19 @@ test("stays signed in across the static How to play page", async ({
   createRegisteredUser,
 }) => {
   const { page } = await createRegisteredUser();
-  const profileButton = page.getByRole("button", { name: "Profile" });
+  const profileLink = page.getByRole("link", { name: "Profile" });
 
   await page.goto("/");
-  await expect(profileButton).toBeVisible();
+  await expect(profileLink).toBeVisible();
 
   await page.getByRole("link", { name: "Learn how to play" }).click();
   await expect(page).toHaveURL("/how-to-play");
   await page.getByRole("link", { name: "← Back to Contextus" }).click();
   await expect(page).toHaveURL("/");
-  await expect(profileButton).toBeVisible();
+  await expect(profileLink).toBeVisible();
 
   await page.goto("/how-to-play");
   await page.getByRole("link", { name: "← Back to Contextus" }).click();
   await expect(page).toHaveURL("/");
-  await expect(profileButton).toBeVisible();
+  await expect(profileLink).toBeVisible();
 });

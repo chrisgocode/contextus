@@ -7,7 +7,7 @@ test("a Friend invited with Play with friends joins from the Invite toast", asyn
   const b = await createRegisteredUser();
 
   await b.page.goto("/");
-  await b.page.getByRole("button", { name: "Profile" }).click();
+  await b.page.getByRole("link", { name: "Profile" }).click();
   await expect(b.page).toHaveURL(/\/user\/[a-z0-9]+$/);
   const bUsername = new URL(b.page.url()).pathname.split("/").pop()!;
 

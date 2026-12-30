@@ -292,8 +292,10 @@ describe("Home", () => {
     expect(screen.getByText("Your active rooms")).toBeVisible();
     expect(screen.getByText("Alex + Blair")).toBeVisible();
     expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Profile" }));
-    expect(mocks.push).toHaveBeenCalledWith("/user/alex");
+    expect(screen.getByRole("link", { name: "Profile" })).toHaveAttribute(
+      "href",
+      "/user/alex",
+    );
 
     await user.click(screen.getByRole("button", { name: "Play Contextus" }));
     expect(mocks.playAgain).toHaveBeenCalledWith({ roomId: "old-room" });
