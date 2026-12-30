@@ -36,6 +36,13 @@ export function loadPosthog(): Promise<void> {
         autocapture: false,
         capture_dead_clicks: false,
         rageclick: false,
+        // Anything left unset here follows the PostHog project's settings, so
+        // flags, surveys and heatmaps are off in code: turning them on in
+        // PostHog alone does nothing. Not advanced_disable_flags, which would
+        // also skip the remote config that turns on web vitals.
+        capture_heatmaps: false,
+        disable_surveys: true,
+        advanced_disable_feature_flags: true,
         disable_session_recording: true,
         capture_exceptions: false,
       });
