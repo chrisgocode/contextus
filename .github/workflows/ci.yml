@@ -40,12 +40,12 @@ jobs:
   # share the runner's CPUs, so half the specs per runner takes well under half
   # the time.
   e2e-shard:
-    name: e2e ${{ matrix.shard }}/${{ strategy.job-total }}
+    name: e2e ${{ matrix.shard }}
     strategy:
       # A failure in one shard shouldn't hide failures in the other.
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1/2, 2/2, 1/1]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -108,7 +108,7 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: bunx playwright install --only-shell chromium
       - name: Save Playwright browsers
-        if: github.event_name == 'push' && steps.playwright-cache.outputs.cache-hit != 'true'
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
@@ -135,7 +135,7 @@ jobs:
           NEXT_PUBLIC_CONVEX_SITE_URL: http://127.0.0.1:3211
 
       - name: Save Next.js build cache
-        if: github.event_name == 'push' && steps.next-cache.outputs.cache-hit != 'true'
+        if: steps.next-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .next/cache
@@ -158,13 +158,13 @@ jobs:
           }
       - run: bun run test:e2e --shard="$SHARD"
         env:
-          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          SHARD: ${{ matrix.shard }}
 
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report-${{ matrix.shard }}
+          name: playwright-report-${{ strategy.job-index }}
           path: |
             playwright-report/
             test-results/
