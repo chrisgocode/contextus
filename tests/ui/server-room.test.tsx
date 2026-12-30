@@ -58,7 +58,8 @@ beforeEach(async () => {
     if (args === "skip") return undefined;
     const name = getFunctionName(reference);
     if (name === "rooms:getByCode") return live.room;
-    if (name === "games:getActive") return live.game;
+    if (name === "games:listFinished")
+      return live.game === null ? [] : live.game;
     return undefined;
   });
 });

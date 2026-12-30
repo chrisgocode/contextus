@@ -55,7 +55,6 @@ import { AccountControl } from "./_components/AccountControl";
 
 export default function Home() {
   const { isAuthenticated, isLoading } = useSessionAuth();
-  const router = useRouter();
   const [openingRoom, setOpeningRoom] = useState<OpeningRoom>(false);
   const currentUser = useQuery(
     api.users.getUser,

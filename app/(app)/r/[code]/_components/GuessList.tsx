@@ -1,7 +1,6 @@
 "use client";
 
 import { memo, useMemo } from "react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import type { Id } from "@/convex/_generated/dataModel";
 import { testIds } from "@/lib/test-ids";
 import { type GuessEntry, type GuessPlayer, useGuessLog } from "./guess-log";
