@@ -79,7 +79,7 @@ export function InviteToasts() {
           deadline: invite.expiresAt,
           kind:
             dismissedDeadlines.get(id) === invite.expiresAt
-              ? "dismissed"
+              ? "closed"
               : "unseen",
         };
         entries.set(id, entry);
