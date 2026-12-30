@@ -6,6 +6,7 @@ import { ConvexReactClient, useQuery } from "convex/react";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { PostHogIdentity } from "@/components/PostHogIdentity";
 import { api } from "@/convex/_generated/api";
+import { liveWebSocket } from "@/lib/live-web-socket";
 import { sessionOf } from "@/lib/session-of";
 import { EndedSessionContext } from "@/lib/use-session-auth";
 
@@ -36,7 +37,9 @@ class SessionConvexClient extends ConvexReactClient {
   }
 }
 
-const convex = new SessionConvexClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
+const convex = new SessionConvexClient(process.env.NEXT_PUBLIC_CONVEX_URL!, {
+  webSocketConstructor: liveWebSocket(),
+});
 
 async function cookieSession(): Promise<string | null> {
   const response = await fetch("/api/auth/session", { cache: "no-store" });
