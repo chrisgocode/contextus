@@ -226,6 +226,8 @@ export type RoomEntry =
   | { kind: "notFound" }
   // The Room ended; the page goes home.
   | { kind: "ended" }
+  // The viewer was a member here and left in another tab; the page goes home.
+  | { kind: "leftElsewhere" }
   | { kind: "needsAuth"; code: string; joinAsGuest: () => Promise<void> }
   // Signed in, but the server no longer knows the viewer.
   | { kind: "sessionExpired" }
@@ -243,7 +245,7 @@ export type RoomEntry =
  * active, and says what the page should show. A failed join stays failed for
  * that viewer and Room, and a join started for a previous viewer, Room, or
  * mounted page can't overwrite the current state. Leaving stops the page from
- * rejoining the Room it is leaving.
+ * rejoining the Room it is leaving, here or in any other tab that has it open.
  */
 export function useRoomEntry(code: string): RoomEntry {
   const { isLoading, isAuthenticated, signIn } = useEntryAuth();
@@ -272,6 +274,20 @@ export function useRoomEntry(code: string): RoomEntry {
     scope.key === key && progress.kind === "leaving" ? progress.view : null;
   const joinFailure =
     scope.key === key && progress.kind === "failed" ? progress.failure : null;
+  // A Guest whose data is moving to the account they just signed in to. Their
+  // session ends shortly, which starts a new visit.
+  const isMerging = data?.viewerIsMerging === true;
+  // The visit in which the viewer was last a member. Otherwise membership ends
+  // only when they leave, so another tab did, and joining would undo it.
+  const [memberDuring, setMemberDuring] = useState<typeof scope | null>(null);
+  if (isMember && scope.key === key && memberDuring !== scope)
+    setMemberDuring(scope);
+  const leftElsewhere =
+    data != null &&
+    !isMember &&
+    !isMerging &&
+    scope.key === key &&
+    memberDuring === scope;
   const shouldJoin =
     !isLoading &&
     data != null &&
@@ -279,6 +295,8 @@ export function useRoomEntry(code: string): RoomEntry {
     viewerUserId !== null &&
     data.room.status === "active" &&
     !isMember &&
+    !isMerging &&
+    !leftElsewhere &&
     joinFailure === null &&
     leavingView === null;
 
@@ -369,6 +387,7 @@ export function useRoomEntry(code: string): RoomEntry {
     };
   }
   if (viewerUserId === null) return { kind: "sessionExpired" };
+  if (leftElsewhere) return { kind: "leftElsewhere" };
   if (!isMember) {
     if (joinFailure?.kind === "guestLimit") return { kind: "guestLimit" };
     if (joinFailure?.kind === "error")

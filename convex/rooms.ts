@@ -180,6 +180,15 @@ export const getByCode = query({
     const viewerId = await getCurrentUserId(ctx);
     const viewerMembership =
       viewerId === null ? null : await findMembership(ctx, room._id, viewerId);
+    // A guest merge moves the membership to the account before it ends the
+    // Guest's session, so a Guest still here hasn't left.
+    const viewerIsMerging =
+      viewerId !== null &&
+      viewerMembership === null &&
+      (await ctx.db
+        .query("guestMerges")
+        .withIndex("by_guest_user", (q) => q.eq("guestUserId", viewerId))
+        .first()) !== null;
     const members =
       viewerMembership === null
         ? []
@@ -202,6 +211,7 @@ export const getByCode = query({
       room,
       members: memberDocs,
       viewerUserId: viewerId,
+      viewerIsMerging,
       isViewerHost: viewerId !== null && viewerId === room.hostUserId,
     };
   },

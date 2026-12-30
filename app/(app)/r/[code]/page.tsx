@@ -72,7 +72,8 @@ function RoomDestination({ upper }: { upper: string }) {
   useEffect(() => preloadCalendar(), []);
 
   useEffect(() => {
-    if (entry.kind === "ended") router.replace("/");
+    if (entry.kind === "ended" || entry.kind === "leftElsewhere")
+      router.replace("/");
   }, [entry.kind, router]);
 
   const roomPath = `/r/${upper}`;
@@ -111,6 +112,7 @@ function RoomDestination({ upper }: { upper: string }) {
     case "joining":
       return <RoomSkeleton waiting={entry.waiting} />;
     case "ended":
+    case "leftElsewhere":
       return <RoomSkeleton />;
     case "notFound":
       return (

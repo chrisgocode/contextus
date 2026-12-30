@@ -505,6 +505,7 @@ export async function expireGuest(
     email: undefined,
     username: undefined,
     displayUsername: undefined,
+    timeZone: undefined,
     isAnonymous: false,
     guestCompletedGames: undefined,
     guestPromptedGames: undefined,

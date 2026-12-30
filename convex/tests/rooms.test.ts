@@ -311,6 +311,33 @@ test("join refused for ended room", async () => {
   ).rejects.toMatchObject({ data: { code: "roomNotFound" } });
 });
 
+test("leave by someone who isn't a member doesn't count as Room activity", async () => {
+  vi.useFakeTimers();
+  const t = setupTest();
+  const host = await seedUser(t);
+  const member = await seedUser(t);
+  const { code, roomId } = await asUser(t, host).mutation(api.rooms.create, {});
+  await asUser(t, member).mutation(api.rooms.join, { code });
+  const lastActivityAt = async () =>
+    (
+      await t.run((ctx) =>
+        ctx.db
+          .query("roomActivity")
+          .withIndex("by_room", (q) => q.eq("roomId", roomId))
+          .unique(),
+      )
+    )?.lastActivityAt;
+
+  vi.advanceTimersByTime(1000);
+  await asUser(t, member).mutation(api.rooms.leave, { roomId });
+  const left = Date.now();
+  expect(await lastActivityAt()).toBe(left);
+
+  vi.advanceTimersByTime(1000);
+  await asUser(t, member).mutation(api.rooms.leave, { roomId });
+  expect(await lastActivityAt()).toBe(left);
+});
+
 test("leave removes membership", async () => {
   const t = setupTest();
   const host = await seedUser(t);
