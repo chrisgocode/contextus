@@ -69,7 +69,9 @@ export function ActivityGraph({ days }: { days: Activity[] }) {
                 </TooltipTrigger>
                 <TooltipContent className="flex flex-col p-1.5 gap-0">
                   <p className="font-semibold">{activity.date}</p>
-                  <p>{activity.count} games</p>
+                  <p>
+                    {activity.count} {activity.count === 1 ? "game" : "games"}
+                  </p>
                 </TooltipContent>
               </Tooltip>
             )}
@@ -82,7 +84,8 @@ export function ActivityGraph({ days }: { days: Activity[] }) {
                     Year {year}:
                   </span>
                   <Badge variant="secondary">
-                    {totalCount.toLocaleString()} Games
+                    {totalCount.toLocaleString()}{" "}
+                    {totalCount === 1 ? "Game" : "Games"}
                   </Badge>
                 </div>
               )}

@@ -86,10 +86,28 @@ describe("EndGameBanner", () => {
       screen.getByText(
         (_, element) =>
           element?.tagName === "P" &&
-          element.textContent === "You got it in 2 guesses and 1 hints.",
+          element.textContent === "You got it in 2 guesses and 1 hint.",
       ),
     ).toBeVisible();
     expect(screen.getByText("apple")).toBeVisible();
+  });
+
+  it("uses the singular for a first-try win", () => {
+    render(
+      <EndGameBanner
+        answerLemma="apple"
+        gameId={"game" as never}
+        totals={{ count: 1, real: 1, best: 0, green: 1, yellow: 0 }}
+        status="won"
+      />,
+    );
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === "P" &&
+          element.textContent === "You got it in 1 guess.",
+      ),
+    ).toBeVisible();
   });
 
   it("reads the Game's own totals instead of its guesses when it has them", () => {
