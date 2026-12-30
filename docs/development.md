@@ -92,6 +92,8 @@ Linting uses [oxlint](https://oxc.rs/docs/guide/usage/linter) (`.oxlintrc.json`)
 
 `.github/workflows/ci.yml` runs on every pull request and on pushes to `main`. It installs dependencies with Bun and runs lint, format check, typecheck, and tests.
 
+The Playwright specs are split across two runners (`e2e-shard`), each with its own backend and its own `playwright-report-<shard>` artifact on failure. The required `e2e` check passes only when both shards do, so the number of shards can change without editing the ruleset.
+
 ## Deployment
 
 Merging to `main` does not deploy. [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`) keeps a `chore(main): release X.Y.Z` PR open that collects every merged commit into `CHANGELOG.md` and bumps the version in `package.json`. To ship, merge the release PR: it tags `vX.Y.Z`, publishes a GitHub Release, and runs `.github/workflows/deploy.yml` on the tag. The deploy job uses the `Production` environment, so it waits until a required reviewer approves it in the Actions tab. Deploy runs `convex deploy`, then `vercel deploy --prod`, so the new frontend never goes live against old functions. To redeploy or roll back, run the Deploy workflow from `main` with an earlier tag. It only accepts `vX.Y.Z` tags on `main`. See [ADR 0003](adr/0003-batched-releases.md).
