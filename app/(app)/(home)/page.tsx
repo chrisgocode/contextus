@@ -41,6 +41,11 @@ import { cn } from "@/lib/utils";
 import { preloadCalendar } from "../r/[code]/_components/calendar-loader";
 import { markRoomCreated } from "../r/[code]/_components/created-room";
 import { GuestLimitPrompt } from "../r/[code]/_components/GuestLimitPrompt";
+import {
+  usePreloadRoom,
+  usePreloadRoomPage,
+  usePreloadTypedRoom,
+} from "../r/[code]/_components/room-preload";
 import { RoomSkeleton } from "../r/[code]/_components/RoomSkeleton";
 import {
   type EntryFailure,
@@ -55,6 +60,7 @@ export default function Home() {
     api.users.getUser,
     isAuthenticated ? {} : "skip",
   );
+  usePreloadRoomPage(isLoading);
   const isRegistered = isAuthenticated && currentUser?.isAnonymous === false;
   // Signed-out visitors and guests need a way back to their account.
   const canSignIn =
@@ -177,6 +183,7 @@ function CreateRoom({
 }) {
   const router = useRouter();
   const createRoom = useCreateRoom();
+  const preloadRoom = usePreloadRoom();
   type Creation =
     | { kind: "ready"; picking: boolean }
     | { kind: "creating"; picking: boolean }
@@ -224,6 +231,7 @@ function CreateRoom({
     if (!active.current) return;
     if (result.kind === "created") {
       markRoomCreated(result.code);
+      preloadRoom(result.code);
       router.push(`/r/${result.code}`);
     } else {
       onOpeningChange(false);
@@ -581,6 +589,7 @@ function JoinRoom({
 }) {
   const router = useRouter();
   const [code, setCode] = useState("");
+  const preloadTypedRoom = usePreloadTypedRoom();
   return (
     <section className="rounded-lg border p-6 flex flex-col gap-3">
       <h2 className="text-lg font-semibold">Join a room</h2>
@@ -597,7 +606,10 @@ function JoinRoom({
           name="room"
           placeholder="ABCDEF"
           value={code}
-          onChange={(e) => setCode(e.target.value)}
+          onChange={(e) => {
+            setCode(e.target.value);
+            preloadTypedRoom(e.target.value);
+          }}
           maxLength={6}
           // Native validation, not a disabled button: the server renders an
           // empty code, and a disabled button would block the pre-hydration
@@ -643,6 +655,7 @@ function RecentGroups() {
   const router = useRouter();
   const groups = useQuery(api.rooms.listRecentGroups, {});
   const playAgain = useMutation(api.rooms.playAgain);
+  const preloadRoom = usePreloadRoom();
   const [busyRoomId, setBusyRoomId] = useState<string | null>(null);
   const mounted = useRef(false);
   const pending = useRef(false);
@@ -724,8 +737,10 @@ function RecentGroups() {
                   );
                   if (!mounted.current) return;
                   pending.current = false;
-                  if (result.ok) router.push(`/r/${result.value.code}`);
-                  else setError(result.message);
+                  if (result.ok) {
+                    preloadRoom(result.value.code);
+                    router.push(`/r/${result.value.code}`);
+                  } else setError(result.message);
                   setBusyRoomId(null);
                 }}
               >
