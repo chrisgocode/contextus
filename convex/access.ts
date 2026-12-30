@@ -71,8 +71,10 @@ async function loadByGame(
   game: Doc<"games"> | null;
   room: Doc<"rooms"> | null;
 }> {
-  const userId = await getCurrentUserId(ctx);
-  const game = await ctx.db.get("games", gameId);
+  const [userId, game] = await Promise.all([
+    getCurrentUserId(ctx),
+    ctx.db.get("games", gameId),
+  ]);
   const room = game === null ? null : await ctx.db.get("rooms", game.roomId);
   return { userId, game, room };
 }
@@ -81,8 +83,10 @@ async function loadByRoom(
   ctx: DbCtx,
   { roomId }: ByRoom,
 ): Promise<{ userId: Id<"users"> | null; room: Doc<"rooms"> | null }> {
-  const userId = await getCurrentUserId(ctx);
-  const room = await ctx.db.get("rooms", roomId);
+  const [userId, room] = await Promise.all([
+    getCurrentUserId(ctx),
+    ctx.db.get("rooms", roomId),
+  ]);
   return { userId, room };
 }
 
