@@ -64,6 +64,38 @@ test("startGuestMerge ignores targets that cannot be merged into", async () => {
   }
 });
 
+test("a Room says its viewer is merging, not gone, once their membership has moved", async () => {
+  vi.useFakeTimers();
+  const t = setupTest();
+  const host = await seedUser(t);
+  const guest = await seedUser(t, { isAnonymous: true });
+  const target = await seedUser(t);
+  const { code } = await asUser(t, host).mutation(api.rooms.create, {});
+  await asUser(t, guest).mutation(api.rooms.join, { code });
+  const view = () => asUser(t, guest).query(api.rooms.getByCode, { code });
+  const guestSession = sessionOf(t, guest);
+  const mergeId = await t.run((ctx) =>
+    startGuestMerge(ctx, guestSession, target),
+  );
+  if (mergeId === null) throw new Error("The merge didn't start");
+  expect(await view()).toMatchObject({ viewerIsMerging: false });
+
+  while ((await view())?.members.length !== 0) {
+    await t.mutation(internal.guestMerge.runBatch, { mergeId });
+  }
+  expect(await view()).toMatchObject({
+    viewerUserId: guest,
+    viewerIsMerging: true,
+  });
+
+  await finishScheduledFunctions(t);
+  expect(await view()).toMatchObject({
+    viewerUserId: null,
+    viewerIsMerging: false,
+  });
+  vi.useRealTimers();
+});
+
 test("guest merge moves guest room and progress rows to registered user", async () => {
   const t = setupTest();
   const host = await seedUser(t);
