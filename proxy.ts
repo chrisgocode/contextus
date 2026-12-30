@@ -53,10 +53,11 @@ export const config = {
   // The following matcher runs middleware on all routes except static assets,
   // content-only pages, the version check every open tab polls, and the
   // Sentry and PostHog tunnels. None of those use auth or are OAuth landing pages, so
-  // skipping them saves a middleware hop.
+  // skipping them saves a middleware hop. The session check must not refresh
+  // the token (see its route).
   matcher: [
-    "/((?!.*\\..*|_next|how-to-play|word-games-with-friends|games-like-contexto|opengraph-image|privacy|monitoring|ingest|api/version).*)",
+    "/((?!.*\\..*|_next|how-to-play|word-games-with-friends|games-like-contexto|opengraph-image|privacy|monitoring|ingest|api/version|api/auth/session).*)",
     "/",
-    "/api/((?!version$).*)",
+    "/api/((?!version$|auth/session$).*)",
   ],
 };

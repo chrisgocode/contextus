@@ -264,6 +264,57 @@ it("Friend attribution is used only by the first join attempt at a destination",
   expect(mocks.join).toHaveBeenNthCalledWith(2, { code: "ABCDEF" });
 });
 
+// A page whose session was deleted is loading again while it looks for a newer
+// one, with Create room still on screen.
+it("a create clicked while an ended session is checked goes on as a new Guest", async () => {
+  mocks.create.mockImplementation(() => new Promise(() => {}));
+  const page = render(<CreateScreen />, { wrapper });
+  auth.isLoading = true;
+  auth.isAuthenticated = false;
+  auth.sessionEnded = true;
+  page.rerender(<CreateScreen />);
+  fireEvent.click(screen.getByText("Create"));
+
+  auth.sessionEnded = false;
+  auth.isLoading = false;
+  page.rerender(<CreateScreen />);
+  await waitFor(() => expect(auth.signIn).toHaveBeenCalledWith("anonymous"));
+
+  auth.isAuthenticated = true;
+  queries.viewer = { _id: "new-guest" };
+  page.rerender(<CreateScreen />);
+  await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+});
+
+it("a create clicked while an ended session is checked goes on as the newer account", async () => {
+  let finish!: (value: { code: string }) => void;
+  mocks.create.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const { result, rerender } = renderHook(() => useCreateRoom(), { wrapper });
+  auth.isLoading = true;
+  auth.isAuthenticated = false;
+  auth.sessionEnded = true;
+  queries.viewer = undefined;
+  rerender();
+  const created = result.current();
+
+  auth.sessionEnded = false;
+  auth.isLoading = false;
+  auth.isAuthenticated = true;
+  rerender();
+  await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+  queries.viewer = { _id: "account" };
+  rerender();
+  await act(async () => finish({ code: "ABCDEF" }));
+
+  expect(await created).toEqual({ kind: "created", code: "ABCDEF" });
+  expect(auth.signIn).not.toHaveBeenCalled();
+});
+
 describe("useRoomEntry", () => {
   it("is loading until auth and the Room load", () => {
     auth.isLoading = true;
