@@ -19,7 +19,12 @@
 
 ### UI evidence
 
-<!-- Required for visible UI changes. Add before/after screenshots or a recording. Remove this subsection if not applicable. -->
+<!-- Required for visible UI changes. Add screenshots or recordings to every cell. Remove this subsection if not applicable. -->
+
+|         | Before | After |
+| ------- | ------ | ----- |
+| Mobile  |        |       |
+| Desktop |        |       |
 
 ### API evidence
 

@@ -21,3 +21,24 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Working in this repo
+
+- **Convex functions:** test first, in separate steps. Write the test, run it and see it fail, and only then write the function.
+- **Convex reads:** use `.take(limit)` or paginate, never `.collect()`, even where you expect few rows. Nothing caps how many members or rows a Room has.
+- **Branches:** bring a branch up to date by rebasing it onto main, never by merging main in.
+- **Review comments:** read `docs/agents/pull-requests.md` before you address them.
+
+## Agent skills
+
+### Issue tracker
+
+Issues tracked in GitHub Issues (chrisgocode/contextus) via `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: root `CONTEXT.md` + `docs/adr/`. See `docs/agents/domain.md`.
