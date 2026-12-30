@@ -116,6 +116,24 @@ test("shows the profile not-found page for unknown profile routes", async ({
   }
 });
 
+test("shows a not-found page for a malformed address", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  for (const [path, heading] of [
+    ["/user/%E0%A4%A", "Profile not found"],
+    ["/user/%E0%A4%A.png", "Profile not found"],
+    ["/user/someone/%E0%A4%A", "Profile not found"],
+    ["/r/%E0%A4%A", "Page not found"],
+    ["/ingest/%E0%A4%A", "Page not found"],
+  ]) {
+    const response = await page.goto(path);
+
+    expect(response?.status(), path).toBe(404);
+    await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+  }
+  expect(errors).toEqual([]);
+});
+
 test("forbids framing and sends security headers", async ({ request }) => {
   for (const path of ["/", "/r/ABCD", "/privacy", "/api/version"]) {
     const headers = (await request.get(path)).headers();
