@@ -11,11 +11,17 @@ import {
 import { track } from "./analytics";
 import { guestPromptDecision } from "./lib/guestEngagement";
 import { appError } from "./lib/errors";
-import { canonicalTimeZone } from "./lib/localTime";
+import {
+  addDays,
+  canonicalTimeZone,
+  dayKeyIn,
+  DEFAULT_TIME_ZONE,
+} from "./lib/localTime";
 import { playerFromUser } from "./lib/player";
 
 const ACTIVITY_DAYS = 365;
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
+// The furthest any time zone is ahead of UTC.
+const MAX_UTC_OFFSET_MS = 14 * 60 * 60 * 1000;
 const DEFAULT_BACKFILL_BATCH_SIZE = 50;
 const MAX_BACKFILL_BATCH_SIZE = 100;
 // Every room member downloads each avatar, so keep them small and raster-only
@@ -27,15 +33,6 @@ const AVATAR_CONTENT_TYPES = new Set([
   "image/webp",
   "image/gif",
 ]);
-
-function startOfUtcDay(timestamp: number): number {
-  const d = new Date(timestamp);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-}
-
-function utcDateKey(timestamp: number): string {
-  return new Date(timestamp).toISOString().slice(0, 10);
-}
 
 export const getUser = query({
   args: { userId: v.optional(v.id("users")) },
@@ -273,28 +270,33 @@ export const getActivityGraph = query({
     const user = await ctx.db.get("users", requestedUserId);
     if (user === null) return null;
 
-    const todayStart = startOfUtcDay(Date.now());
-    const start = todayStart - (ACTIVITY_DAYS - 1) * MS_PER_DAY;
-    const endExclusive = todayStart + MS_PER_DAY;
+    // Days are the player's own, like their Solve days (see ADR 0001).
+    const dayKey = dayKeyIn(user.timeZone ?? DEFAULT_TIME_ZONE);
+    const firstDay = addDays(dayKey(Date.now()), 1 - ACTIVITY_DAYS);
 
-    const counts = new Map<string, number>();
+    // Newest first, so the cap drops the oldest days. The range starts early
+    // enough for any time zone, and days before the first are skipped below.
     const rows = await ctx.db
       .query("userGameHistory")
       .withIndex("by_user_and_firstPlayedAt", (q) =>
         q
           .eq("userId", requestedUserId)
-          .gte("firstPlayedAt", start)
-          .lt("firstPlayedAt", endExclusive),
+          .gte(
+            "firstPlayedAt",
+            Date.parse(`${firstDay}T00:00:00Z`) - MAX_UTC_OFFSET_MS,
+          ),
       )
+      .order("desc")
       .take(1000);
 
+    const counts = new Map<string, number>();
     for (const row of rows) {
-      const key = utcDateKey(startOfUtcDay(row.firstPlayedAt));
+      const key = dayKey(row.firstPlayedAt);
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
 
     const days = Array.from({ length: ACTIVITY_DAYS }, (_, i) => {
-      const date = utcDateKey(start + i * MS_PER_DAY);
+      const date = addDays(firstDay, i);
       const count = counts.get(date) ?? 0;
       return {
         date,
@@ -305,7 +307,7 @@ export const getActivityGraph = query({
 
     return {
       days,
-      totalCount: rows.length,
+      totalCount: days.reduce((total, day) => total + day.count, 0),
     };
   },
 });

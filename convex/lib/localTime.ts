@@ -39,6 +39,23 @@ export function localTime(epochMs: number, timeZone: string): LocalTime {
   };
 }
 
+// `localTime(...).dayKey` for many instants in one zone. Building a formatter
+// is slow, so this builds one and reuses it.
+export function dayKeyIn(timeZone: string): (epochMs: number) => string {
+  const format = new Intl.DateTimeFormat("en-US", {
+    timeZone: canonicalTimeZone(timeZone) ?? DEFAULT_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  return (epochMs) => {
+    const parts = format.formatToParts(epochMs);
+    const part = (type: Intl.DateTimeFormatPartTypes) =>
+      parts.find((p) => p.type === type)?.value ?? "00";
+    return `${part("year")}-${part("month")}-${part("day")}`;
+  };
+}
+
 export function utcDayKey(epochMs: number): string {
   return new Date(epochMs).toISOString().slice(0, 10);
 }
