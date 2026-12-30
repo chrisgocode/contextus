@@ -15,10 +15,12 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { appError, appErrorData } from "@/convex/lib/errors";
 import type { ErrorContext } from "@/lib/client-errors";
+import { useUntilLive } from "@/lib/use-until-live";
 import { reportClientError, runMutation } from "@/lib/report-error";
 import { useSessionAuth } from "@/lib/use-session-auth";
 import { isCreatedRoom, takeCreatedRoom } from "./created-room";
 import { peekJoinSource, takeJoinSource } from "./join-source";
+import { useServerRoom } from "./server-room";
 
 // Room entry: the auth ordering behind creating and joining a Room, and what
 // the Room page should show while it happens. Pages call these hooks and
@@ -260,8 +262,17 @@ export type RoomEntry =
  * rejoining the Room it is leaving, here or in any other tab that has it open.
  */
 export function useRoomEntry(code: string): RoomEntry {
-  const { isLoading, isAuthenticated, signIn } = useEntryAuth();
-  const data = useQuery(api.rooms.getByCode, { code });
+  const sentRoom = useServerRoom();
+  const serverRoom = sentRoom?.code === code ? sentRoom : null;
+  const { signIn, ...auth } = useEntryAuth();
+  const liveData = useQuery(api.rooms.getByCode, { code });
+  // Auth and the Room switch to live together, so the page never pairs the
+  // server's answer to one with the browser's answer to the other.
+  const { isLoading, isAuthenticated, data } = useUntilLive(
+    serverRoom === null ? undefined : { ...serverRoom, isLoading: false },
+    { ...auth, data: liveData },
+    !auth.isLoading && liveData !== undefined,
+  );
   const join = useMutation(api.rooms.join);
   const leaveMutation = useMutation(api.rooms.leave);
   const viewerUserId = data?.viewerUserId ?? null;
@@ -340,12 +351,21 @@ export function useRoomEntry(code: string): RoomEntry {
     api.games.listFinished,
     roomId !== null ? { roomId } : "skip",
   );
+  const liveGame =
+    latest === undefined
+      ? undefined
+      : (latest.find((game) => game.status === "in_progress") ?? null);
+  const activeGameResult = useUntilLive(
+    serverRoom?.activeGame,
+    liveGame,
+    liveGame !== undefined,
+  );
   // A room this client just created has no game yet, so skip straight to the
   // setup calendar rather than flashing the guess list skeleton.
-  if (created && latest !== undefined)
+  if (created && activeGameResult !== undefined)
     setDestination({ ...destination, created: false });
-  const active = latest?.find((game) => game.status === "in_progress") ?? null;
-  const activeGame = latest === undefined && !created ? undefined : active;
+  const activeGame =
+    activeGameResult === undefined && created ? null : activeGameResult;
   const lastFinished = activeGame === null ? latest : undefined;
 
   const currentAttempt = useRef<typeof attempt | null>(attempt);

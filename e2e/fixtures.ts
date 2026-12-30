@@ -118,14 +118,23 @@ export async function createRoom(page: Page) {
   return page.url();
 }
 
+// The Room can be on screen before its JavaScript has loaded, when a press on
+// the menu does nothing yet.
+async function openRoomMenu(page: Page) {
+  await expect(async () => {
+    await page.getByRole("button", { name: "Room menu" }).click();
+    await expect(page.getByRole("menu")).toBeVisible({ timeout: 1000 });
+  }).toPass();
+}
+
 export async function endRoom(page: Page) {
-  await page.getByRole("button", { name: "Room menu" }).click();
+  await openRoomMenu(page);
   await page.getByRole("menuitem", { name: "End room" }).click();
   await expect(page).toHaveURL("/");
 }
 
 export async function leaveRoom(page: Page) {
-  await page.getByRole("button", { name: "Room menu" }).click();
+  await openRoomMenu(page);
   await page.getByRole("menuitem", { name: "Leave room" }).click();
 }
 

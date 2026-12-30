@@ -375,7 +375,10 @@ describe("RoomPage", () => {
   });
 
   it("lets a signed-out visitor join as a guest or sign in", async () => {
-    const joinAsGuest = vi.fn().mockResolvedValue(true);
+    let finish = (_joined: boolean) => {};
+    const joinAsGuest = vi.fn(
+      () => new Promise<boolean>((resolve) => (finish = resolve)),
+    );
     entry = { kind: "needsAuth", code: "ABCDEF", joinAsGuest };
     const user = userEvent.setup();
     await renderRoom();
@@ -384,11 +387,30 @@ describe("RoomPage", () => {
       await screen.findByRole("button", { name: "Join as guest" }),
     );
     expect(joinAsGuest).toHaveBeenCalledTimes(1);
-    // Signed in, but the client isn't authenticated yet.
     expect(screen.getByRole("button", { name: "Joining…" })).toBeDisabled();
+    await act(async () => finish(false));
+    expect(screen.getByRole("button", { name: "Join as guest" })).toBeEnabled();
 
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(mocks.push).toHaveBeenCalledWith("/signin?redirectTo=%2Fr%2FABCDEF");
+    // A link, so it works before the page's JavaScript has loaded.
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      "/signin?redirectTo=%2Fr%2FABCDEF",
+    );
+  });
+
+  it("creates one Guest however often Join is pressed", async () => {
+    const joinAsGuest = vi.fn().mockResolvedValue(true);
+    entry = { kind: "needsAuth", code: "ABCDEF", joinAsGuest };
+    await renderRoom();
+
+    // Two submissions before a render, as React replays ones it kept.
+    const join = await screen.findByRole("button", { name: "Join as guest" });
+    await act(async () => {
+      join.closest("form")!.requestSubmit();
+      join.closest("form")!.requestSubmit();
+    });
+    expect(joinAsGuest).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Joining…" })).toBeDisabled();
   });
 
   it("lets a visitor try again after joining as a guest fails", async () => {
