@@ -1394,6 +1394,72 @@ describe("GuessList", () => {
     ).toHaveTextContent(/distant\s*\(already guessed\)/);
   });
 
+  describe("with the guess input", () => {
+    const submit = vi.fn();
+    const onDuplicate = vi.fn();
+    const field = () => screen.getByPlaceholderText("Type a word…");
+    const room = (inputGame = game) => (
+      <>
+        <GuessInput
+          gameId={inputGame}
+          onAchievementsUnlocked={vi.fn()}
+          onDuplicate={onDuplicate}
+        />
+        {list()}
+      </>
+    );
+    async function guess(word: string) {
+      fireEvent.change(field(), { target: { value: word } });
+      await act(async () => fireEvent.submit(field().closest("form")!));
+    }
+
+    beforeEach(() => {
+      submit.mockReset().mockReturnValue(new Promise(() => {}));
+      onDuplicate.mockReset();
+      convex.useAction.mockReturnValue(submit);
+    });
+
+    it("answers a repeated guess without the server", async () => {
+      const page = render(room());
+      land("apple", 40);
+      page.rerender(room());
+      await guess(" Apple ");
+      expect(onDuplicate.mock.calls).toEqual([[null], ["apple"]]);
+      expect(field()).toHaveValue("");
+      expect(field()).toBeEnabled();
+      expect(field()).toHaveFocus();
+      expect(sessionStorage.getItem("guess-draft:game")).toBeNull();
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+    });
+
+    it("asks the server about a word the log doesn't hold as typed", async () => {
+      const page = render(room());
+      land("apple", 40);
+      page.rerender(room());
+      await guess("apples");
+      expect(submit).toHaveBeenCalledWith({ gameId: "game", word: "apples" });
+      expect(onDuplicate.mock.calls).toEqual([[null]]);
+    });
+
+    it("asks the server until the log has loaded", async () => {
+      query.mockReturnValue(new Promise(() => {}));
+      land("apple", 40);
+      land("pear", 50);
+      render(room());
+      await guess("apple");
+      expect(submit).toHaveBeenCalledTimes(1);
+    });
+
+    it("never answers from another Game's log", async () => {
+      const page = render(room("next" as never));
+      land("apple", 40);
+      page.rerender(room("next" as never));
+      await guess("apple");
+      expect(submit).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("shows a repeated guess outside the displayed list", async () => {
     land("distant", 5000);
     for (let i = 0; i < 500; i++) land(`word${i}`, i);
