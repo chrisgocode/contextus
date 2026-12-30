@@ -127,6 +127,10 @@ Sessions and leases are separate tables so that a renewal changes nothing a quer
 - `lib/accountLifecycle.ts` declares, for every table that references `users`, what guest merge, guest expiry, and E2E purge do to its rows. The merge runs one batch phase per table in that order. Per-row merge logic lives in `lib/guestMergeRows.ts`.
 - Every registered user gets a generated username (see `lib/usernames.ts`). Users can change it on their profile.
 
+## Profiles
+
+A page load of `/user/[username]` carries the profile in its HTML, read as the viewer may see it (`load-server-profile.ts`). It is on screen before the JavaScript has loaded, and the page shows it until its live queries first answer. When Convex is slow or fails, and for client-side navigations, the skeleton waits for the live queries instead.
+
 ## Background jobs
 
 Defined in `crons.ts`:

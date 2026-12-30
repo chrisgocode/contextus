@@ -4,6 +4,7 @@ import Image, { type StaticImageData } from "next/image";
 import type { Achievement } from "@/app/_components/achievement-metadata";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { useHydrated } from "@/lib/use-hydrated";
 import ProgressLabel from "./ProgressLabel";
 
 export function AchievementCard({
@@ -32,13 +33,17 @@ export function AchievementCard({
   const description = isMasked
     ? "Unlock this achievement to reveal its details."
     : achievement.description;
+  // The server doesn't know the viewer's day or locale, so its HTML only keeps
+  // room for the date.
+  const isHydrated = useHydrated();
   const unlockedDate =
     unlockedAt === null
       ? null
-      : new Intl.DateTimeFormat(undefined, {
+      : new Intl.DateTimeFormat(isHydrated ? undefined : "en-US", {
           month: "short",
           day: "numeric",
           year: "numeric",
+          timeZone: isHydrated ? undefined : "UTC",
         }).format(new Date(unlockedAt));
 
   return (
@@ -75,7 +80,12 @@ export function AchievementCard({
             <div className="mb-1 flex flex-wrap items-center gap-2">
               <h4 className="font-extrabold text-sm leading-tight">{name}</h4>
               {unlockedDate && (
-                <span className="text-muted-foreground text-[11px]">
+                <span
+                  className={cn(
+                    "text-muted-foreground text-[11px]",
+                    !isHydrated && "invisible",
+                  )}
+                >
                   {unlockedDate}
                 </span>
               )}

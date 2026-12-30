@@ -37,7 +37,10 @@ test("updates a profile and exposes only its public fields", async ({
   await expect(
     publicPage.getByRole("heading", { name: "E2E Player" }),
   ).toBeVisible();
-  await expect(publicPage.getByText(`@${username}`)).toBeVisible();
+  // Within main: the server's HTML waits outside it for a moment first.
+  await expect(
+    publicPage.getByRole("main").getByText(`@${username}`),
+  ).toBeVisible();
   await expect(publicPage.getByText(user.email)).toHaveCount(0);
   await expect(
     publicPage.getByRole("button", { name: "Edit Profile" }),

@@ -1,6 +1,12 @@
 "use client";
 
-import { eachDayOfInterval, endOfYear, formatISO, startOfYear } from "date-fns";
+import {
+  eachDayOfInterval,
+  endOfYear,
+  formatISO,
+  parseISO,
+  startOfYear,
+} from "date-fns";
 import { useState } from "react";
 import {
   type Activity,
@@ -18,16 +24,23 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useHydrated } from "@/lib/use-hydrated";
 import { cn } from "@/lib/utils";
 
 const maxLevel = 4;
 
 export function ActivityGraph({ days }: { days: Activity[] }) {
   const [now] = useState(() => new Date());
+  // The viewer's language can differ from the server's, and so can the year
+  // around New Year, so its HTML uses the year of the last day it was given.
+  const isHydrated = useHydrated();
+  const lastDay = days.at(-1);
+  const today =
+    isHydrated || lastDay === undefined ? now : parseISO(lastDay.date);
   const activityByDate = new Map(days.map((day) => [day.date, day]));
   const graphDays = eachDayOfInterval({
-    start: startOfYear(now),
-    end: endOfYear(now),
+    start: startOfYear(today),
+    end: endOfYear(today),
   });
   const data = graphDays.map((date) => {
     const dateKey = formatISO(date, { representation: "date" });
@@ -84,7 +97,9 @@ export function ActivityGraph({ days }: { days: Activity[] }) {
                     Year {year}:
                   </span>
                   <Badge variant="secondary">
-                    {totalCount.toLocaleString()}{" "}
+                    {totalCount.toLocaleString(
+                      isHydrated ? undefined : "en-US",
+                    )}{" "}
                     {totalCount === 1 ? "Game" : "Games"}
                   </Badge>
                 </div>
