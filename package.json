@@ -45,7 +45,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "@convex-dev/eslint-plugin": "^5.0.1",
+    "@convex-dev/eslint-plugin": "^6.0.1",
     "@edge-runtime/vm": "^5.0.0",
     "@playwright/test": "^1.66.0",
     "@tailwindcss/postcss": "^4.3.5",
